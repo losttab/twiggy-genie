@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="grid min-h-dvh place-items-center bg-orange-50 px-6 text-center text-stone-900">
@@ -14,6 +16,9 @@ export default function Home() {
         <p className="mt-8 inline-block rounded-full border border-orange-200 bg-white px-4 py-2 text-sm">
           Ordering coming soon
         </p>
+        <nav className="mt-6 flex justify-center gap-5 text-orange-800 underline">
+          <Link href="/signup">Sign up</Link><Link href="/login">Log in</Link><Link href="/profile">Profile</Link>
+        </nav>
       </section>
     </main>
   );

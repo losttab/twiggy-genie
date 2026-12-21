@@ -8,11 +8,19 @@
     "build": "npm run build --workspaces",
     "test": "vitest run",
     "dev:web": "npm run dev -w apps/frontend",
-    "dev:api": "npm run dev -w apps/backend"
+    "dev:api": "npm run dev -w apps/backend",
+    "db:migrate": "node --env-file-if-exists=.env.local database/run.mjs migrate",
+    "db:seed": "node --env-file-if-exists=.env.local database/run.mjs seed",
+    "typecheck": "tsc -p apps/backend --noEmit && tsc -p apps/frontend --noEmit"
   },
   "devDependencies": {
-    "vitest": "^5.1.2",
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^24",
     "typescript": "~5.9.3",
-    "@types/node": "^24"
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "postgres": "^4.3.0",
+    "zod": "^4"
   }
 }

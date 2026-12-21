@@ -1,8 +1,8 @@
 # Round 2 acceptance criteria
 
-All pending beyond the foundation. Preserve BRIEF.md as the source contract.
+Phase 2 implements M1 and the M3 token endpoint. Hosted development checks passed for authentication, profiles, isolation and evaluation tokens. M2, the MCP transport and tools, and M4–M6 remain pending. Preserve BRIEF.md as the source contract.
 
-1. Supabase Auth sign-up and login. Store address, city, diet (veg, jain, eggetarian, nonveg), allergens and default INR budget. Isolate every cart and order by authenticated user.
+1. Supabase Auth sign-up, login, persistent sessions and logout. Authenticated GET and PUT /api/profile derive ownership from the verified bearer token. Store address, city, diet (veg, jain, eggetarian, nonveg), allergens and default INR budget. Isolate every cart and order by authenticated user.
 2. Search by cuisine, veg, price, rating and ETA (prep minutes plus distance-based travel to delivery address). Provide menus and carts. Reject closed restaurants. Simulate PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED with tracking and cancellation rules.
 3. POST /api/eval/token creates a fresh profiled user each time. Serve authenticated Streamable HTTP at /mcp with a per-user bearer token. Validate inputs and outputs with Zod. Verify with MCP Inspector or another real client.
    - search_restaurants, get_menu, add_to_cart, view_cart
