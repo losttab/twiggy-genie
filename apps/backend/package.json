@@ -1,0 +1,21 @@
+{
+  "name": "@twiggy/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "express": "^5",
+    "@supabase/supabase-js": "^2",
+    "@modelcontextprotocol/sdk": "^1",
+    "ai": "^7.1.16",
+    "@ai-sdk/groq": "^4.0.100",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/express": "^5"
+  }
+}

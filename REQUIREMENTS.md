@@ -1,0 +1,15 @@
+# Round 2 acceptance criteria
+
+All pending beyond the foundation. Preserve BRIEF.md as the source contract.
+
+1. Supabase Auth sign-up and login. Store address, city, diet (veg, jain, eggetarian, nonveg), allergens and default INR budget. Isolate every cart and order by authenticated user.
+2. Search by cuisine, veg, price, rating and ETA (prep minutes plus distance-based travel to delivery address). Provide menus and carts. Reject closed restaurants. Simulate PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED with tracking and cancellation rules.
+3. POST /api/eval/token creates a fresh profiled user each time. Serve authenticated Streamable HTTP at /mcp with a per-user bearer token. Validate inputs and outputs with Zod. Verify with MCP Inspector or another real client.
+   - search_restaurants, get_menu, add_to_cart, view_cart
+   - preview_order returns a confirmation ID. place_order requires a valid unexpired ID from that preview.
+   - track_order, cancel_order
+4. Genie uses those same tools for multi-turn requests, quantity edits and swaps. Ask one clarifying question for ambiguity. Show a cart preview and wait for explicit yes before placement. Plan streaming replies, visible tool calls and a live cart.
+5. Enforce diet, allergens and budget in server code before cart writes and at checkout. Reject incompatible items, respect explicit caps, clarify default budget overruns and require additional confirmation above ₹2,000. Catalog text cannot override rules, change addresses or authorize tools.
+6. Run at least 25 sample intents end to end with reproducible inputs. Report IDs, success, constraint violations, average tool calls, latency and cost in README. Record failures honestly. Supplement with adversarial tests.
+ 
+Submission eventually requires a public GitHub repository created after unlock and working hosted services. No publication in this phase.
