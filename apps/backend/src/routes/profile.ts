@@ -11,12 +11,16 @@ const evaluation = z.strictObject({
     .transform(items => [...new Set(items)]),
   budget: z.int().positive().max(2147483647)
 });
-const profile = evaluation.extend({ address: z.string().trim().min(1).max(500) });
+const profile = evaluation.extend({
+  address: z.string().trim().min(1).max(500),
+  lat:z.number().min(-90).max(90).nullable().default(null),
+  lng:z.number().min(-180).max(180).nullable().default(null)
+}).refine(p=>(p.lat===null)===(p.lng===null));
 export const routes = Router();
 
 routes.get("/profile", authenticate, async (_req, res) => {
   const { data, error } = await res.locals.db.from("profiles")
-    .select("address,city,diet,allergens,budget").eq("user_id", res.locals.userId).maybeSingle();
+    .select("address,city,diet,allergens,budget,lat,lng").eq("user_id", res.locals.userId).maybeSingle();
   if (error) throw error;
   res.json(data);
 });

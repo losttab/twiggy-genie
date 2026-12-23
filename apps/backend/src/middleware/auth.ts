@@ -13,5 +13,5 @@ export const authenticate: RequestHandler = async (req, res, next) => {
       return;
     }
   }
-  res.set("WWW-Authenticate", "Bearer").status(401).json({ error: "Invalid or missing session" });
+  res.set("WWW-Authenticate", "Bearer").status(401).json({ code:"UNAUTHORIZED", error: "Invalid or missing session" });
 };

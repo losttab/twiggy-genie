@@ -8,6 +8,9 @@ try {
   if (process.argv[2] === "migrate") {
     await sql.unsafe(readFileSync(new URL("./migrations/001_phase2.sql", import.meta.url), "utf8"));
     console.log("Applied 001_phase2");
+  } else if (process.argv[2] === "commerce") {
+    await sql.unsafe(readFileSync(new URL("./migrations/002_commerce.sql", import.meta.url), "utf8"));
+    console.log("Applied 002_commerce");
   } else if (process.argv[2] === "seed") {
     await sql.begin(async tx => {
       await seed((query, params) => tx.unsafe(query, params));

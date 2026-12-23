@@ -8,11 +8,12 @@
     "start": "node --env-file-if-exists=../../.env.local dist/index.js"
   },
   "dependencies": {
-    "express": "^5",
-    "@supabase/supabase-js": "^2",
-    "@modelcontextprotocol/sdk": "^1",
-    "ai": "^7.1.16",
     "@ai-sdk/groq": "^4.0.100",
+    "@modelcontextprotocol/sdk": "^1",
+    "@supabase/supabase-js": "^2",
+    "ai": "^7.1.16",
+    "express": "^5",
+    "postgres": "^4.3.0",
     "zod": "^4"
   },
   "devDependencies": {
