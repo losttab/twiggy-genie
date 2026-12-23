@@ -19,7 +19,7 @@ Run `npm run dev:api` in another terminal. Visit http://localhost:3000 and http:
 
 ## FastAPI foundation
 
-Express continues to serve the application on port 4000. FastAPI runs separately on port 8000 and implements only the public health check. It requires no credentials or database connection.
+Express continues to serve the application on port 4000. FastAPI runs separately on port 8000 with public GET /health, POST /api/eval/token and authenticated GET and PUT /api/profile. Profile requests use the existing root .env.local Supabase URL and publishable key with the caller's bearer token. Evaluation provisioning also requires SUPABASE_SECRET_KEY for account creation and failure cleanup. Health checks need no credentials. For a temporary frontend check, set API_ORIGIN to http://127.0.0.1:8000 only in the Next.js process environment. The default remains Express.
 
 From the repository root in PowerShell, set up the isolated environment once with Python 3.14.5 and pip 26.1.1 (tested versions).
 
@@ -51,13 +51,13 @@ Keep real configuration in ignored .env.local files or host environment settings
 
 ## Evaluation contract
 
-After migration, send this to the backend to create a fresh test user.
+Use port 4000 for Express or 8000 for FastAPI. Each successful request creates a fresh confirmed test account and profile.
 
 ```sh
 curl -X POST http://localhost:4000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Use the returned JSON token field as `Authorization: Bearer <token>` with Streamable HTTP at `/mcp`. The Express token endpoint returns only a Supabase access token. Use it before expiry for GET /api/profile and PUT /api/profile (full profile including address). The future /mcp endpoint is pending. Each evaluation request creates a persistent account. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. No end-to-end evals have run.
+Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). The future /mcp endpoint is pending. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. No end-to-end agent evals have run.
 
 ## Commerce API
 

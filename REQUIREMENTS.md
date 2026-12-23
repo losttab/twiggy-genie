@@ -1,6 +1,6 @@
 # Round 2 acceptance criteria
 
-Phase 2 implements M1 and the M3 token endpoint. Hosted development checks passed for authentication, profiles, isolation and evaluation tokens. M2, the MCP transport and tools, and M4–M6 remain pending. Preserve BRIEF.md as the source contract.
+Phase 3 implements M1, M2, the M3 token endpoint and deterministic commerce checks for M5. Hosted development checks cover authentication, ownership, checkout and tracking. MCP transport and tools, the M4 agent, model-facing injection tests and M6 remain pending. Preserve BRIEF.md as the source contract.
 
 1. Supabase Auth sign-up, login, persistent sessions and logout. Authenticated GET and PUT /api/profile derive ownership from the verified bearer token. Store address, city, diet (veg, jain, eggetarian, nonveg), allergens and default INR budget. Isolate every cart and order by authenticated user.
 2. Search by cuisine, veg, price, rating and ETA (prep minutes plus distance-based travel to delivery address). Provide menus and carts. Reject closed restaurants. Simulate PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED with tracking and cancellation rules.

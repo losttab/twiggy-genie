@@ -1,3 +1,14 @@
+# Phase 3 · 2026-12-21
+
+Completed authenticated commerce services and nine HTTP routes. Migration 002 applied once to the seeded Supabase development project. No changes to catalog data. Reused the existing PostgreSQL driver and Phase 2 identity middleware.
+
+- Reviewed 40 intents covering 13 request texts. Used their dietary, allergy, budget, ETA and injection cases for deterministic tests. No agent evaluations were run.
+- All 32 Vitest tests passed across four files, including 24 new commerce cases. Both workspace type checks and production builds passed.
+- Hosted HTTP checks passed discovery, menu, guardrail rollback, isolation, cart and profile invalidation, high-value approval, duplicate prevention, snapshots, tracking and cancellation. Simultaneous placement returned one order and one CONFIRMATION_USED. The extended run backdated only temporary records to verify expiry, all five lifecycle stages and terminal cancellation rejection.
+- Both hosted runs removed their temporary users and checked associated profiles, carts, confirmations and orders were gone. Child rows cascade. No test failures remain.
+- Delivery estimates use supplied coordinates or a labelled city-center approximation. The simulator catches up from database timestamps on tracking and cancellation. See ARCHITECTURE.md for assumptions.
+- Stopped after Phase 3. MCP transport and tools, Genie, end-to-end intent evaluations and deployment remain pending.
+
 # Phase 2 · 2026-12-21
 
 Implemented the migration, transactional catalog importer, Supabase account pages, session handling, bearer middleware, GET/PUT /api/profile and POST /api/eval/token. Commerce, MCP and Genie remain deferred.
