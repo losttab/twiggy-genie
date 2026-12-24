@@ -5,6 +5,8 @@ runtime = [
     "supabase==2.34.3",
     "python-dotenv==1.2.4",
     "httpx==0.28.1",
+    "psycopg[binary]==3.3.11",
+    "psycopg-pool==3.3.4",
 ]
 test = [
     "pytest==9.2.0",

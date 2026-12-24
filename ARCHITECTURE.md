@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-## FastAPI migration through Stage 5
+## FastAPI migration through Stage 6.1
 
 Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Only Express serves commerce.
 
@@ -11,6 +11,14 @@ Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI appli
 FastAPI applies no-store caching to API responses and a 16 KiB POST/PUT body limit. For POST /api/eval/token, explicit JSON null gets HTTP 400 with `{"code":"INVALID_REQUEST"}` to match Express's strict JSON parser. An empty body or invalid profile object gets HTTP 400 with `{"error":"Invalid evaluation profile"}`.
 
 The Next.js browser client handles signup, confirmation redirects, login, session refresh and local logout through Supabase. Next.js proxies /api/profile to Express unless API_ORIGIN is overridden. Express verifies the bearer with getUser and validates profile updates with Zod.
+
+### Stage 6.1 PostgreSQL access
+
+FastAPI lifespan opens and closes one synchronous Psycopg pool per worker in a thread pool. With no DATABASE_URL the pool stays absent. With configuration it starts empty and grows to five connections, with a 5 s checkout timeout and 10 s maximum idle setting. Budget for five connections per worker alongside Express. Remote TLS uses verify-full. Automatic prepared statements are disabled for pooler compatibility.
+
+Use `with transaction(request.app.state.db_pool) as conn` inside a synchronous service running in a worker thread. Bind values with `conn.execute(sql, params)` using %s placeholders. Dictionary rows preserve PostgreSQL types. Normal exit commits, exceptions roll back and checkout always ends. Driver errors map to a generic 503. Let business errors escape the transaction before handling them.
+
+Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. Never persist user IDs, JWTs or roles in session settings. Profile and evaluation routes still use the Supabase SDK. Python commerce queries and ownership tests remain pending.
 
 ## Commerce and migration 002
 

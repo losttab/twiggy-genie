@@ -1,3 +1,11 @@
+# FastAPI migration · Stage 6.1 · 2026-12-24
+
+Added a synchronous Psycopg pool and transaction context. Windows x64 CPython 3.14.5 loaded Psycopg binary 3.3.11 and psycopg-pool 3.3.4. All 89 Python tests passed, including five integration cases on disposable PostgreSQL 17.12 covering parameter binding, commit, rollback, recovery, exhaustion and parallel checkout. All 32 Vitest tests, both type checks and both builds passed.
+
+Hosted read-only TLS checks required the Supabase CA and retries after network timeouts. The pool returned 3,000 dishes. Direct Psycopg verified 120 restaurants across six cities and UUID, JSONB, timestamptz, bigint, boolean, numeric and text array decoding. The postgres role has BYPASSRLS, CREATEDB and CREATEROLE without superuser status. All eight application tables have RLS enabled but inactive for this role, with SELECT, INSERT, UPDATE and DELETE privileges. No hosted writes or migrations. Use a narrower role before production and enforce ownership in every private query.
+
+Express still serves commerce. Python commerce logic, ownership checks and order concurrency parity are pending.
+
 # FastAPI migration · Stage 5 sign-off · 2026-12-24
 
 1. Established the Express baseline. The initially deferred PGlite suites passed during sign-off.
@@ -8,7 +16,7 @@
 
 **Final local checks.** 79 pytest and 32 Vitest tests passed. The latter include 24 commerce cases and one database case using isolated in-memory PGlite migrations. All 18 HTTP compatibility comparisons passed against a local Supabase simulation. Both TypeScript checks and both production builds passed. No hosted migrations or persistent record changes were made for this sign-off.
 
-**Pending.** Verify Python database compatibility, migrate commerce, then validate and cut over from Express. Interactive browser signup, external email delivery, MCP, Genie, intent evaluations and deployment are outside this sign-off.
+**Pending at Stage 5.** Verify Python database compatibility, migrate commerce, then validate and cut over from Express. Interactive browser signup, external email delivery, MCP, Genie, intent evaluations and deployment are outside this sign-off.
 
 # Phase 3 · 2026-12-21
 

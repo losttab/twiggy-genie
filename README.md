@@ -29,7 +29,11 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install --group runtime --group test
 ```
 
-From `apps/backend`, run the test and start the server.
+From `apps/backend`, run the tests and start the server in separate commands.
+
+Stage 6.1 uses the root DATABASE_URL for a lazy PostgreSQL pool. For Supabase, set PGSSLROOTCERT to the absolute path of the public CA downloaded from [Supabase SSL settings](https://supabase.com/docs/guides/platform/ssl-enforcement) if the system trust store lacks it. Keep hostname verification enabled. Health does not check connectivity.
+
+For real database tests set TEST_DATABASE_URL in the test process to a disposable PostgreSQL instance on 127.0.0.1 (tested on PostgreSQL 17.12). Only an optional `?sslmode=disable` query is accepted. Without this variable the integration cases skip. They never fall back to DATABASE_URL or require application migrations.
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q

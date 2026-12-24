@@ -1,15 +1,37 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .auth import AuthFailure, auth_error_response
+from .database import DatabaseUnavailable, open_pool
 from .routes.evaluation import router as evaluation_router
 from .routes.profile import router as profile_router
 
-app = FastAPI(title="Twiggy Genie")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    pool = await run_in_threadpool(open_pool)
+    app.state.db_pool = pool
+    try:
+        yield
+    finally:
+        app.state.db_pool = None
+        if pool is not None:
+            await run_in_threadpool(pool.close)
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.add_exception_handler(AuthFailure, auth_error_response)
 app.include_router(profile_router)
 app.include_router(evaluation_router)
+
+
+@app.exception_handler(DatabaseUnavailable)
+async def database_unavailable(_: Request, error: DatabaseUnavailable):
+    return JSONResponse({"code": "SERVICE_UNAVAILABLE"}, status_code=503)
 
 
 @app.middleware("http")
