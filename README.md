@@ -33,7 +33,14 @@ From `apps/backend`, run the tests and start the server in separate commands.
 
 Stage 6.1 uses the root DATABASE_URL for a lazy PostgreSQL pool. For Supabase, set PGSSLROOTCERT to the absolute path of the public CA downloaded from [Supabase SSL settings](https://supabase.com/docs/guides/platform/ssl-enforcement) if the system trust store lacks it. Keep hostname verification enabled. Health does not check connectivity.
 
-For real database tests set TEST_DATABASE_URL in the test process to a disposable PostgreSQL instance on 127.0.0.1 (tested on PostgreSQL 17.12). Only an optional `?sslmode=disable` query is accepted. Without this variable the integration cases skip. They never fall back to DATABASE_URL or require application migrations.
+For the complete suite, point TWIGGY_PG_BIN at a local PostgreSQL binary directory with initdb and pg_ctl. Run as a regular user with the extracted catalog, Node 24 and workspace dependencies available. The runner creates a temporary loopback cluster, applies the two existing migrations, loads the catalog, runs pytest and stops the cluster. It ignores the hosted DATABASE_URL. HTTP comparisons use simulated identities and real Express and FastAPI handlers.
+
+```powershell
+$env:TWIGGY_PG_BIN = 'C:\Program Files\PostgreSQL\17\bin'
+.venv\Scripts\python.exe tests/run_postgres.py
+```
+
+Plain pytest skips commerce integration checks. Standalone pool tests also skip unless TEST_DATABASE_URL points to disposable PostgreSQL on 127.0.0.1.
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
@@ -65,7 +72,7 @@ Both implementations return only a Supabase access token. Send `Authorization: B
 
 ## Commerce API
 
-Use the Express origin, a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
+Use either backend for restaurants, menus and carts. Use Express for preview, confirmation and orders. Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
 
 | Method and path | Request and response |
 |---|---|

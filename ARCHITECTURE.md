@@ -1,14 +1,14 @@
 # Twiggy Genie architecture
 
-## FastAPI migration through Stage 6.1
+## FastAPI migration through Stage 6.4
 
-Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Only Express serves commerce.
+Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both serve restaurant discovery, menus and carts. Only Express serves checkout and orders.
 
 - **Stage 3 — authentication.** FastAPI's synchronous `CurrentUser` dependency in `app/auth.py` verifies bearer tokens remotely through Supabase Auth. It supplies the verified user ID and a request-scoped client carrying that token. The client factories in `app/supabase_client.py` disable session persistence and automatic refresh and close HTTP transports after use.
 - **Stage 4 — profiles.** `app/routes/profile.py` reads and upserts through PostgREST under the user's RLS policies. GET returns JSON null when no row exists. PUT derives ownership from authentication and validates the full profile with Pydantic, including paired coordinates.
 - **Stage 5 — evaluation tokens.** `app/routes/evaluation.py` shares validation with profile updates through `EvaluationProfile`. The admin client creates a fresh confirmed account, the public client signs in and the user-scoped client inserts the profile after identity verification. Only the access token is returned. On failure after account creation, cleanup is attempted because Auth and PostgREST are separate transactions.
 
-FastAPI applies no-store caching to API responses and a 16 KiB POST/PUT body limit. For POST /api/eval/token, explicit JSON null gets HTTP 400 with `{"code":"INVALID_REQUEST"}` to match Express's strict JSON parser. An empty body or invalid profile object gets HTTP 400 with `{"error":"Invalid evaluation profile"}`.
+FastAPI applies no-store caching to API responses and a 16 KiB POST/PUT/PATCH body limit. For POST /api/eval/token, explicit JSON null gets HTTP 400 with `{"code":"INVALID_REQUEST"}` to match Express's strict JSON parser. An empty body or invalid profile object gets HTTP 400 with `{"error":"Invalid evaluation profile"}`.
 
 The Next.js browser client handles signup, confirmation redirects, login, session refresh and local logout through Supabase. Next.js proxies /api/profile to Express unless API_ORIGIN is overridden. Express verifies the bearer with getUser and validates profile updates with Zod.
 
@@ -18,7 +18,13 @@ FastAPI lifespan opens and closes one synchronous Psycopg pool per worker in a t
 
 Use `with transaction(request.app.state.db_pool) as conn` inside a synchronous service running in a worker thread. Bind values with `conn.execute(sql, params)` using %s placeholders. Dictionary rows preserve PostgreSQL types. Normal exit commits, exceptions roll back and checkout always ends. Driver errors map to a generic 503. Let business errors escape the transaction before handling them.
 
-Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. Never persist user IDs, JWTs or roles in session settings. Profile and evaluation routes still use the Supabase SDK. Python commerce queries and ownership tests remain pending.
+Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. Never persist user IDs, JWTs or roles in session settings. Profile and evaluation routes still use the Supabase SDK.
+
+### Batch 1 · Stages 6.2–6.4
+
+Synchronous handlers in `app/routes/commerce.py` use CurrentUser and one transaction per request. The profile lock precedes the active cart lock, serializing even first-cart creation. Pydantic validation runs inside this boundary to preserve Express error precedence. `app/catalog.py` returns structured fields and combines profile restrictions with search filters. There is no pagination contract.
+
+`app/cart.py` scopes reads and writes to the verified owner, including item changes through the parent cart. Updates and replacements remove the old line before inserting its new value. Version increments, spending limits and items remain provisional until the quote passes. Shared locks stabilize dishes, cart lines and restaurant status. `app/food.py` checks normalized allergens and diet before any nonempty cart can commit. Failures unwind the transaction before HTTP error mapping. Clearing a cart deactivates it and retains historical items.
 
 ## Commerce and migration 002
 
@@ -37,7 +43,7 @@ Migration 002 adds profile coordinates and a revision trigger, active carts and 
 
 ## Remaining work
 
-Verify Python database compatibility before porting commerce transactions, guardrails and lifecycle behavior. Validate parity before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
+Port preview, confirmations, placement, tracking and cancellation. Test concurrent placement, ownership, budget and high-value confirmations. Validate parity before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
 
 ## Supabase PostgreSQL migration 001
 

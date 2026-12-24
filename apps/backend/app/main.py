@@ -7,6 +7,8 @@ from fastapi.responses import JSONResponse
 
 from .auth import AuthFailure, auth_error_response
 from .database import DatabaseUnavailable, open_pool
+from .food import CommerceError
+from .routes.commerce import router as commerce_router
 from .routes.evaluation import router as evaluation_router
 from .routes.profile import router as profile_router
 
@@ -27,6 +29,12 @@ app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.add_exception_handler(AuthFailure, auth_error_response)
 app.include_router(profile_router)
 app.include_router(evaluation_router)
+app.include_router(commerce_router)
+
+
+@app.exception_handler(CommerceError)
+async def commerce_error(_: Request, error: CommerceError):
+    return JSONResponse({"code": error.code}, status_code=error.status)
 
 
 @app.exception_handler(DatabaseUnavailable)
@@ -38,11 +46,16 @@ async def database_unavailable(_: Request, error: DatabaseUnavailable):
 async def api_headers(request: Request, call_next):
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
-    if request.method in {"PUT", "POST"} and (
+    if request.method in {"PUT", "POST", "PATCH"} and (
         int(request.headers.get("content-length", 0)) > 16384
         or len(await request.body()) > 16384
     ):
         response = JSONResponse({"code": "INVALID_REQUEST"}, status_code=413)
+    elif (request.method == "PATCH" and request.url.path == "/api/cart"
+          and request.headers.get("content-type", "").split(";")[0].strip().lower() == "application/json"
+          and (payload := await request.body()) and not payload.lstrip().startswith((b"{", b"["))):
+        # Express's strict JSON parser rejects scalars before authentication.
+        response = JSONResponse({"code": "INVALID_REQUEST"}, status_code=400)
     else:
         response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"

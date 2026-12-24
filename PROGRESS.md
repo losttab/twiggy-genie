@@ -1,3 +1,11 @@
+# FastAPI commerce · Batch 1 · Stages 6.2–6.4 · 2026-12-24
+
+Migrated GET /api/restaurants, GET /api/restaurants/{id}/menu and GET/PATCH /api/cart. Synchronous Psycopg transactions lock the profile and active cart and check ownership explicitly. Catalog and cart share deterministic diet and allergen checks. Tests cover rollback, concurrent first adds, user isolation, spending caps, price changes and missing safety data.
+
+Verified 118 pytest tests and 32 Vitest tests with no failures or skips. The isolated PostgreSQL 17.12 runner loaded the original catalog with both existing migrations. One pytest case compared 38 HTTP responses across Express and FastAPI using simulated authentication and distinct local users. Status, JSON and Cache-Control matched. Both TypeScript checks and production builds passed. No hosted writes or schema changes.
+
+Express remains the default. Checkout, confirmations, placement, tracking and cancellation still require Express. Hosted commerce and full end-to-end authentication were outside this verification.
+
 # FastAPI migration · Stage 6.1 · 2026-12-24
 
 Added a synchronous Psycopg pool and transaction context. Windows x64 CPython 3.14.5 loaded Psycopg binary 3.3.11 and psycopg-pool 3.3.4. All 89 Python tests passed, including five integration cases on disposable PostgreSQL 17.12 covering parameter binding, commit, rollback, recovery, exhaustion and parallel checkout. All 32 Vitest tests, both type checks and both builds passed.
