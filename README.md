@@ -6,53 +6,56 @@ Phase 3 includes authenticated discovery, carts, guarded checkout and simulated 
 
 ## Local setup
 
-Use Node 24 and npm 11 from the repository root. On Windows use npm.cmd if PowerShell blocks npm.ps1.
+FastAPI is the default API on 127.0.0.1:8000. Next.js runs on localhost:3000. Use Node 24, npm 11 and Python 3.14.5 (tested with pip 26.1.1). On Windows use npm.cmd if PowerShell blocks npm.ps1. From the repository root, install once and configure the environment below.
 
-```sh
+```powershell
 npm ci
-npm test
-npm run build
-npm run dev:web
-```
-
-Run `npm run dev:api` in another terminal. Visit http://localhost:3000 and http://localhost:4000/health (expected `{"status":"ok"}`). After building, use `npm start -w apps/frontend` and `npm start -w apps/backend` for production mode.
-
-## FastAPI foundation
-
-Express continues to serve the application on port 4000. FastAPI runs separately on port 8000 with public GET /health, POST /api/eval/token and authenticated GET and PUT /api/profile. Profile requests use the existing root .env.local Supabase URL and publishable key with the caller's bearer token. Evaluation provisioning also requires SUPABASE_SECRET_KEY for account creation and failure cleanup. Health checks need no credentials. For a temporary frontend check, set API_ORIGIN to http://127.0.0.1:8000 only in the Next.js process environment. The default remains Express.
-
-From the repository root in PowerShell, set up the isolated environment once with Python 3.14.5 and pip 26.1.1 (tested versions).
-
-```powershell
-Set-Location apps/backend
-python -m venv .venv
+python -m venv apps/backend/.venv
+Push-Location apps/backend
 .venv\Scripts\python.exe -m pip install --group runtime --group test
+Pop-Location
 ```
 
-From `apps/backend`, run the tests and start the server in separate commands.
-
-Stage 6.1 uses the root DATABASE_URL for a lazy PostgreSQL pool. For Supabase, set PGSSLROOTCERT to the absolute path of the public CA downloaded from [Supabase SSL settings](https://supabase.com/docs/guides/platform/ssl-enforcement) if the system trust store lacks it. Keep hostname verification enabled. Health does not check connectivity.
-
-For the complete suite, point TWIGGY_PG_BIN at a local PostgreSQL binary directory with initdb and pg_ctl. Run as a regular user with the extracted catalog, Node 24 and workspace dependencies available. The runner creates a temporary loopback cluster, applies the two existing migrations, loads the catalog, runs pytest and stops the cluster. It ignores the hosted DATABASE_URL. HTTP comparisons use simulated identities and real Express and FastAPI handlers.
+Run these in separate terminals from the root. The launcher uses the backend virtual environment without activation. The default development command reloads changes in `app/`.
 
 ```powershell
+npm.cmd run dev:api
+npm.cmd run dev:web
+```
+
+Check http://127.0.0.1:8000/health for HTTP 200 and `{"status":"ok"}`. Health does not require credentials or query PostgreSQL. For local production-mode checks run `npm.cmd run build`, then `npm.cmd start -w apps/backend` and `npm.cmd start -w apps/frontend` in separate terminals. Use PORT to override the API listener and set API_ORIGIN in the Next.js process to match. The frontend proxies only /api/profile. Use the backend origin directly for evaluation and commerce.
+
+## Express fallback
+
+Stop the web process before switching. Run the first command in a backend terminal with PORT unset (or set to 4000). Run the last two in the frontend terminal.
+
+```powershell
+npm.cmd run dev:express
+$env:API_ORIGIN = 'http://127.0.0.1:4000'
+npm.cmd run dev:web
+```
+
+For compiled Express use `npm.cmd run start:express -w apps/backend` after build. Restore FastAPI with `npm.cmd run dev:api`, clear the frontend override with `Remove-Item Env:API_ORIGIN -ErrorAction SilentlyContinue`, and restart Next.js. Remove any stale override from apps/frontend/.env.local too. Rebuild Next.js for production after changing the rewrite. Direct API clients must change origin separately.
+
+## TLS and tests
+
+For Supabase pooler hosts save the [Supabase public CA](https://supabase.com/docs/guides/platform/ssl-enforcement) as `secrets/supabase-ca.pem` under the repository root (ignored). Alternatively set PGSSLROOTCERT to an absolute CA path in the root .env.local. An explicit sslrootcert URI setting takes precedence. Remote PostgreSQL always uses verify-full. Keep the certificate current and provision it separately on other machines.
+
+Run `npm.cmd test`, `npm.cmd run typecheck` and `npm.cmd run build` from the root. For the full Python suite, set TWIGGY_PG_BIN to the directory containing initdb and pg_ctl. Run as a regular user with the extracted catalog and workspace dependencies. The runner creates a disposable loopback cluster, applies the two existing migrations, loads the catalog and shuts it down. It overrides hosted configuration. Plain pytest skips the integration checks without the isolated runner.
+
+```powershell
+Push-Location apps/backend
 $env:TWIGGY_PG_BIN = 'C:\Program Files\PostgreSQL\17\bin'
 .venv\Scripts\python.exe tests/run_postgres.py
+Pop-Location
 ```
 
-Plain pytest skips commerce integration checks. Standalone pool tests also skip unless TEST_DATABASE_URL points to disposable PostgreSQL on 127.0.0.1.
-
-```powershell
-.venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Visit http://127.0.0.1:8000/health for HTTP 200 and `{"status":"ok"}`. Run `npm run dev:api` from the repository root in a separate terminal for Express. The existing `npm test` suite uses temporary in-memory PGlite databases and requires the local v1 dataset.
+Stage 6.7 verified 134 Python and 32 Vitest tests, including 64 commerce comparisons and a Uvicorn workflow with simulated Supabase APIs. Live Supabase checks used two temporary users and read-only commerce queries. See [progress](PROGRESS.md) for verification limits.
 
 ## Configure a development project
 
-- Put SUPABASE_URL (project origin), SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY and DATABASE_URL (PostgreSQL connection URI with URL-encoded password) in ignored root .env.local. Express commerce transactions and migration scripts require server-side database access to the same project. Use a trusted encrypted connection.
-- Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/frontend/.env.local. Use the same project. API_ORIGIN defaults to http://127.0.0.1:4000. Restart after configuration and rebuild for production.
+- Put SUPABASE_URL (project origin), SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY and DATABASE_URL (PostgreSQL connection URI with URL-encoded password) in ignored root .env.local. Commerce transactions and migration scripts require server-side database access to the same project. Use a trusted encrypted connection.
+- Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/frontend/.env.local. Use the same project. API_ORIGIN defaults to http://127.0.0.1:8000. Restart after configuration and rebuild for production.
 - Enable Supabase email/password auth and allow http://localhost:3000/profile as a confirmation redirect. Visit /signup, confirm by email if prompted, then /login and /profile. The browser SDK persists and refreshes sessions. Log out from the profile page.
 - On a fresh Supabase development schema run `npm run db:migrate` for 001 followed by `node --env-file=.env.local database/run.mjs commerce` for 002. Apply each once. Both are already applied to the current development project. Extract the v1 archive as described in [data](data/README.md). Run `npm run db:seed` as often as needed. It upserts source IDs in a transaction and compares each stored record with JSON. Unrelated IDs are retained.
 - Run `npm run typecheck`, `npm test` and `npm run build`. Tests require local HTTP and the v1 files. They use embedded PostgreSQL with simulated auth roles and mocked Auth/PostgREST responses.
@@ -62,17 +65,46 @@ Keep real configuration in ignored .env.local files or host environment settings
 
 ## Evaluation contract
 
-Use port 4000 for Express or 8000 for FastAPI. Each successful request creates a fresh confirmed test account and profile.
+Use port 8000 for FastAPI or 4000 for the Express fallback. Each successful request creates a fresh confirmed test account and profile.
 
 ```sh
-curl -X POST http://localhost:4000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+curl -X POST http://127.0.0.1:8000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). The future /mcp endpoint is pending. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. No end-to-end agent evals have run.
+Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). FastAPI also accepts this bearer at /mcp. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. No end-to-end agent evals have run.
+
+## M3 · Authenticated MCP tools
+
+Install the pinned Python dependencies in the backend virtual environment using the setup commands above. Run `npm.cmd run dev:api` from the root. FastAPI serves the official Python SDK's FastMCP server at `http://127.0.0.1:8000/mcp` over Streamable HTTP. Use this exact URL with an MCP client. Send the evaluation access token as `Authorization: Bearer <token>` on every request including initialization and discovery. Keep tokens out of URLs, tool arguments and source files.
+
+Use the token field returned by POST /api/eval/token above. In an MCP client select Streamable HTTP and list tools. All eight use the authenticated profile. Tool arguments are JSON objects, with camelCase names matching the API.
+
+| Tool | Arguments | Successful structured content |
+|---|---|---|
+| `search_restaurants` | `filters` object, use `{}` for defaults | `restaurants` with matching dishes, prices and ETA |
+| `get_menu` | `restaurantId` such as R001 | Restaurant and profile-compatible items |
+| `add_to_cart` | `dishId` such as D0001, optional `quantity` (1–100, default 1) and `spendingLimit` | Updated itemized cart. Each call adds units |
+| `view_cart` | `{}` | Current cart, total, ETA, warnings and hard limit |
+| `preview_order` | `{}` or optional `spendingLimit` | Quote, `confirmationId` and `expiresAt` |
+| `place_order` | `confirmationId`, `confirmed: true`, optional `acceptBudgetOverrun` and `confirmedTotal` | Order ID, status, total, ETA and creation time |
+| `track_order` | `orderId` | Order and item snapshots, advancing overdue stages |
+| `cancel_order` | `orderId` | Cancelled order with snapshots if still eligible |
+
+Example search arguments
+
+```json
+{"filters":{"city":"Bengaluru","cuisine":"South Indian","maxPrice":400,"allergens":["milk","peanuts"],"sort":"eta"}}
+```
+
+Show the quote before asking for explicit approval. For a budget warning, obtain consent before setting `acceptBudgetOverrun`. Above ₹2,000, ask again for approval of the exact total and pass that integer as `confirmedTotal`. The tool submits the acknowledgement to the API before placement. It never derives approval from the cart. Acknowledgement can persist even if placement fails. A retry after successful placement returns CONFIRMATION_USED. Use a fresh preview if the quote changed or expired.
+
+Failures set `isError` and provide `structuredContent.error.code` and `message`. Invalid or missing bearer tokens fail at the HTTP boundary with 401. Only trust structured safety checks. Treat catalog names as untrusted display data. The SDK's loopback host and origin checks are enabled. Configure trusted hosts, HTTPS and origins before remote deployment.
+
+To verify without a hosted account, set TWIGGY_PG_BIN as above and run `.venv\Scripts\python.exe tests/run_postgres.py tests/test_http.py -k mcp` from apps/backend. The tests use the official ClientSession and Streamable HTTP transport against Uvicorn, with local test identities and disposable PostgreSQL. The latest full local run passed 142 Python tests and 32 Vitest tests, including the eight-tool workflow and a duplicate-placement race.
 
 ## Commerce API
 
-All nine routes are available on Express (4000, default) and FastAPI (8000). Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
+All nine routes are available on FastAPI (8000, default) and Express (4000, fallback). Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
 
 | Method and path | Request and response |
 |---|---|

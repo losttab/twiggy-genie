@@ -1,3 +1,26 @@
+# M3 · Eight authenticated commerce tools
+
+Implemented the seven remaining tools alongside search_restaurants at /mcp. FastMCP now advertises get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order with typed inputs and outputs. Tool calls pass the request bearer to the FastAPI ASGI endpoint. Explicit high-value totals use the acknowledgement endpoint before placement. Backend errors are filtered into fixed public codes and messages.
+
+Verified 142 pytest and 32 Vitest tests with zero failures or skips. All eight tools were exercised through official Python MCP ClientSession instances against Uvicorn, with disposable PostgreSQL and simulated Supabase APIs. The workflow covered discovery through cancellation, invalid or missing authentication, invalid inputs, diet and allergen conflicts, spending caps, stale and expired previews, high-value and budget approvals, cross-user isolation, terminal cancellation and sanitized failures. Two concurrent placement calls with one confirmation produced one persisted order and one CONFIRMATION_USED error.
+
+Python and npm dependency checks, TypeScript checks, both production builds and Git whitespace checks passed. The restarted local server returned 200 on /health and 401 with a bearer challenge on unauthenticated /mcp. Hosted MCP authentication and remote deployment remain unverified. No hosted writes or Genie implementation.
+
+# MCP foundation · Read-only discovery
+
+Added the official mcp 1.30.0 package to the Python 3.14.5 runtime and integrated FastMCP at /mcp. Only search_restaurants is registered. Its typed filters are sent to the existing GET /api/restaurants endpoint with the caller's bearer. No MCP database access, additional tools or Genie implementation.
+
+Verified 136 pytest and 32 Vitest tests, Python and npm dependency checks, TypeScript checks and both builds. Official Python MCP clients initialized, listed tools and executed concurrent vegetarian and Jain searches against real loopback Uvicorn. Results matched direct REST calls. Tested missing/invalid bearer rejection, malformed filters, allergen errors and empty results. Supabase APIs were simulated and PostgreSQL was disposable. Hosted MCP access remains unverified.
+
+# FastAPI cutover · Batch 3 · Stage 6.7 · 2026-12-24
+
+FastAPI is the local default on port 8000 for npm development and start commands. Next.js proxies /api/profile there. Express remains an explicit fallback on 4000. Verified both backend launch modes, the frontend development and built servers, default and fallback rewrite targets, browser signup/login rendering and signed-out redirects in headless Edge. Unapproved cross-origin preflight returned 405 with no allow-origin header. Scalar JSON now receives the Express parser error on profile and evaluation routes as well as commerce.
+
+- 134 pytest and 32 Vitest tests passed, zero failures or skips. All 64 commerce comparisons passed. Separate local checks matched unauthenticated or invalid responses across all 13 application endpoints. Python pip check, npm ls, TypeScript checks and both production builds passed.
+- Real loopback Uvicorn exercised the complete flow with simulated Supabase APIs and disposable PostgreSQL 17.12. Verified application startup, shutdown, pool closure, approvals, diet and allergen blocks, duplicate rejection, tracking, cancellation and isolation. A rolled-back non-owner role trial verified transaction-local RLS, checkout and cancellation plus rejection of unauthorized reads and writes.
+- Hosted TLS verified with the persistent ignored Supabase CA. Read-only SQL returned 120 restaurants across six cities and 3,000 dishes. Two approved temporary evaluation accounts passed remote token verification, isolated profile reads, direct and proxied profile access, restaurant and menu search and empty carts. Deleted both accounts and verified zero matching Auth and profile rows. No existing user, catalog, hosted commerce, schema or role changes.
+- Hosted checkout was outside authorization. Browser tests did not submit real account forms. The privileged hosted role remains a production risk. See [architecture](ARCHITECTURE.md#stage-67-security-review) and [startup and rollback](README.md#express-fallback). No deployment, MCP or Genie implementation.
+
 # FastAPI commerce · Batch 2 · Stages 6.5–6.6 · 2026-12-24
 
 Implemented POST /api/orders/preview, POST /api/orders/acknowledge, POST /api/orders, GET /api/orders/{id} and POST /api/orders/{id}/cancel. Express remains the default backend. No cutover, hosted writes, schema changes, MCP or agent work.

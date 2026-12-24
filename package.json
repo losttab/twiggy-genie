@@ -9,6 +9,7 @@
     "test": "vitest run",
     "dev:web": "npm run dev -w apps/frontend",
     "dev:api": "npm run dev -w apps/backend",
+    "dev:express": "npm run dev:express -w apps/backend",
     "db:migrate": "node --env-file-if-exists=.env.local database/run.mjs migrate",
     "db:seed": "node --env-file-if-exists=.env.local database/run.mjs seed",
     "typecheck": "tsc -p apps/backend --noEmit && tsc -p apps/frontend --noEmit"

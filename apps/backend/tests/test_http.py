@@ -1,0 +1,368 @@
+"""Real loopback HTTP and PostgreSQL, simulating only Supabase's remote APIs."""
+
+import asyncio
+import json
+import socket
+from contextlib import asynccontextmanager
+from threading import Thread
+import time
+from uuid import uuid4
+
+import httpx
+import pytest
+import uvicorn
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from app.database import transaction
+from app.main import app
+
+
+@pytest.fixture
+def server(pool, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://supabase.invalid")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fixture")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_fixture")
+    accounts, sessions = {}, {}
+    transport = httpx.HTTPTransport.handle_request
+
+    def handle(self, request):
+        if request.url.host == "127.0.0.1":
+            return transport(self, request)
+        assert request.url.host == "supabase.invalid"
+        path = request.url.path
+        data = json.loads(request.content or b"{}")
+        if path == "/auth/v1/admin/users":
+            assert request.headers["apikey"] == "sb_secret_fixture"
+            user = {"id": str(uuid4()), "aud": "authenticated", "created_at": "2026-01-01T00:00:00Z",
+                    "email": data["email"], "app_metadata": {}, "user_metadata": {}}
+            accounts[data["email"]] = (user, data["password"])
+            with transaction(pool) as db:
+                db.execute("insert into auth.users values (%s)", (user["id"],))
+            return httpx.Response(200, json=user)
+        assert request.headers["apikey"] == "sb_publishable_fixture"
+        if path == "/auth/v1/token":
+            user, password = accounts[data["email"]]
+            assert data["password"] == password
+            token = str(uuid4())
+            sessions[token] = user
+            return httpx.Response(200, json={"user": user, "access_token": token, "token_type": "bearer",
+                                             "expires_in": 3600, "refresh_token": "fixture"})
+        user = sessions.get(request.headers["authorization"].removeprefix("Bearer "))
+        if not user:
+            return httpx.Response(401, json={"message": "Invalid session", "error_code": "bad_jwt"})
+        if path == "/auth/v1/user":
+            return httpx.Response(200, json=user)
+        assert path == "/rest/v1/profiles"
+        with transaction(pool) as db:
+            if request.method == "GET":
+                assert request.url.params["user_id"] == "eq." + user["id"]
+                rows = db.execute(
+                    "select city,diet,budget,allergens,address,lat,lng from profiles where user_id=%s",
+                    (user["id"],),
+                ).fetchall()
+                return httpx.Response(200, json=rows)
+            assert data["user_id"] == user["id"]
+            db.execute(
+                """insert into profiles(user_id,city,diet,budget,allergens,address)
+                   values(%s,%s,%s,%s,%s,%s) on conflict(user_id)
+                   do update set address=excluded.address, budget=excluded.budget""",
+                (user["id"], data["city"], data["diet"], data["budget"], data["allergens"], data.get("address")),
+            )
+            return httpx.Response(201, json=[data])
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    service = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        worker = Thread(target=service.run, kwargs={"sockets": [sock]}, daemon=True)
+        worker.start()
+        try:
+            for _ in range(200):
+                if service.started:
+                    break
+                time.sleep(0.025)
+            assert service.started
+            running_pool = app.state.db_pool
+            with httpx.Client(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", trust_env=False) as client:
+                yield client
+        finally:
+            service.should_exit = True
+            worker.join(timeout=10)
+        assert not worker.is_alive() and running_pool.closed and app.state.db_pool is None
+
+
+def test_full_http_workflow(server):
+    profile = {"city": "Bengaluru", "diet": "veg", "allergens": ["tree_nut"], "budget": 500}
+
+    def call(method, path, status=200, body=None):
+        response = server.request(method, "/api/" + path, json=body)
+        assert response.status_code == status
+        assert response.headers["cache-control"] == "no-store"
+        return response.json()
+
+    assert server.get("/health").json() == {"status": "ok"}
+    assert "access-control-allow-origin" not in server.options(
+        "/api/profile", headers={"Origin": "https://other.invalid", "Access-Control-Request-Method": "PUT"}
+    ).headers
+    for path in ("eval/token", "profile"):
+        response = server.request("PUT" if path == "profile" else "POST", "/api/" + path, json=42)
+        assert response.status_code == 400 and response.json() == {"code": "INVALID_REQUEST"}
+    first, second = [call("POST", "eval/token", body=profile)["token"] for _ in range(2)]
+    assert first != second
+    server.headers["Authorization"] = "Bearer invalid"
+    assert call("GET", "profile", 401)["code"] == "UNAUTHORIZED"
+    server.headers["Authorization"] = "Bearer " + first
+    assert call("GET", "profile")["address"] is None
+    call("PUT", "profile", body=dict(profile, address="Test address"))
+    assert call("GET", "profile")["address"] == "Test address"
+    assert any(r["id"] == "R001" for r in call("GET", "restaurants"))
+    assert call("GET", "restaurants/R001/menu")["items"][0]["id"] == "D0001"
+    for dish, code in [("D0002", "DIET_CONFLICT"), ("D0003", "ALLERGEN_CONFLICT")]:
+        assert call("PATCH", "cart", 409, {"action": "add", "dishId": dish}) == {"code": code}
+    call("PATCH", "cart", body={"action": "add", "dishId": "D0001"})
+    call("PATCH", "cart", body={"action": "update", "dishId": "D0001", "quantity": 6})
+    assert call("GET", "cart")["total"] == 2058
+    preview = call("POST", "orders/preview", body={})
+    cid = preview["confirmationId"]
+    place = {"confirmationId": cid, "confirmed": True, "acceptBudgetOverrun": True}
+    assert call("POST", "orders", 400, dict(place, confirmed=False)) == {"code": "INVALID_INPUT"}
+    assert call("POST", "orders", 409, place) == {"code": "HIGH_VALUE_CONFIRMATION_REQUIRED"}
+    call("POST", "orders/acknowledge", body={"confirmationId": cid, "confirmedTotal": 2058})
+    order = call("POST", "orders", 201, place)
+    assert call("POST", "orders", 409, place) == {"code": "CONFIRMATION_USED"}
+    path = "orders/" + order["id"]
+    assert call("GET", path)["status"] == "PLACED"
+    server.headers["Authorization"] = "Bearer " + second
+    assert call("GET", "profile")["address"] is None
+    assert call("POST", "orders", 409, place) == {"code": "INVALID_CONFIRMATION"}
+    assert call("GET", path, 404) == {"code": "ORDER_NOT_FOUND"}
+    assert call("POST", path + "/cancel", 404, {}) == {"code": "ORDER_NOT_FOUND"}
+    server.headers["Authorization"] = "Bearer " + first
+    assert call("POST", path + "/cancel", body={})["status"] == "CANCELLED"
+
+
+def test_mcp_requires_bearer(server):
+    for method in ("GET", "POST", "DELETE"):
+        for headers in ({}, {"Authorization": "Bearer invalid"}):
+            response = server.request(method, "/mcp", headers=headers)
+            assert response.status_code == 401
+            assert response.headers["cache-control"] == "no-store"
+            assert response.headers["www-authenticate"] == "Bearer"
+            assert response.json()["code"] == "UNAUTHORIZED"
+
+
+@asynccontextmanager
+async def mcp_client(server, token):
+    headers = {"Authorization": "Bearer " + token}
+    async with httpx.AsyncClient(headers=headers, trust_env=False) as client:
+        async with streamable_http_client(str(server.base_url.join("/mcp")), http_client=client) as streams:
+            async with ClientSession(streams[0], streams[1]) as session:
+                await session.initialize()
+                yield session
+
+
+def evaluation_token(server, diet="veg"):
+    profile = {"city": "Bengaluru", "diet": diet, "allergens": ["tree_nut"], "budget": 500}
+    return server.post("/api/eval/token", json=profile).json()["token"]
+
+
+async def call(session, name, error=None, **args):
+    result = await session.call_tool(name, args)
+    assert result.isError == (error is not None), (name, result.content[0].text[:120])
+    if error:
+        details = result.structuredContent["error"]
+        assert details["code"] == error and details["message"]
+        assert error in result.content[0].text
+        assert "Traceback" not in str(result) and "private-fixture" not in str(result)
+    return result.structuredContent
+
+
+def test_mcp_client_rejects_invalid_session(server):
+    async def run():
+        try:
+            async with mcp_client(server, "invalid"):
+                pytest.fail("Unauthenticated MCP initialization succeeded")
+        except* httpx.HTTPStatusError as group:
+            assert "401" in str(group.exceptions[0])
+
+    asyncio.run(run())
+
+
+def test_mcp_discovery_and_search(server):
+    async def search(token, expected):
+        async with mcp_client(server, token) as session:
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            assert set(tools) == {"search_restaurants", "get_menu", "add_to_cart", "view_cart",
+                                  "preview_order", "place_order", "track_order", "cancel_order"}
+            assert all(t.inputSchema and t.outputSchema and t.description for t in tools.values())
+            assert {t.name for t in tools.values() if t.annotations.readOnlyHint} == {
+                "search_restaurants", "get_menu", "view_cart",
+            }
+            assert tools["cancel_order"].annotations.destructiveHint
+            assert not tools["add_to_cart"].annotations.idempotentHint
+            assert set(tools["place_order"].inputSchema["required"]) == {"confirmationId", "confirmed"}
+            filters = {"city": "Bengaluru", "cuisine": "South Indian", "maxPrice": 400,
+                       "allergens": ["milk", "peanuts"], "sort": "eta"}
+            result = await call(session, "search_restaurants", filters=filters)
+            assert result == {"restaurants": expected} and token not in str(result)
+            return result
+
+    async def run():
+        calls = []
+        for diet in ("veg", "jain"):
+            token = evaluation_token(server, diet)
+            response = server.get(
+                "/api/restaurants?city=Bengaluru&cuisine=South+Indian&maxPrice=400"
+                "&allergens=milk&allergens=peanuts&sort=eta",
+                headers={"Authorization": "Bearer " + token},
+            )
+            assert response.status_code == 200 and response.json()
+            calls.append(search(token, response.json()))
+        veg, jain = await asyncio.gather(*calls)
+        assert veg != jain
+
+    asyncio.run(run())
+
+
+def test_mcp_workflow_and_isolation(server, pool):
+    async def run():
+        async with (mcp_client(server, evaluation_token(server)) as a,
+                    mcp_client(server, evaluation_token(server)) as b):
+            results = await call(a, "search_restaurants", filters={"cuisine": "South Indian"})
+            restaurant = next(r for r in results["restaurants"] if r["id"] == "R001")
+            menu = await call(a, "get_menu", restaurantId=restaurant["id"])
+            assert menu == restaurant and "description" not in menu
+            dish = menu["items"][0]["id"]
+            assert dish == "D0001"
+            await call(a, "add_to_cart", "DIET_CONFLICT", dishId="D0002")
+            await call(a, "add_to_cart", "ALLERGEN_CONFLICT", dishId="D0003")
+            cart = await call(a, "add_to_cart", dishId=dish, spendingLimit=343)
+            assert cart["total"] == 343
+            await call(a, "add_to_cart", "SPENDING_LIMIT", dishId=dish)
+            assert await call(a, "view_cart") == cart
+            assert (await call(b, "view_cart"))["items"] == []
+            preview = await call(a, "preview_order")
+            args = {"confirmationId": preview["confirmationId"], "confirmed": True}
+            await call(b, "place_order", "INVALID_CONFIRMATION", **args)
+            placed = await call(a, "place_order", **args)
+            assert placed["status"] == "PLACED" and placed["total"] == preview["total"]
+            await call(a, "place_order", "CONFIRMATION_USED", **args)
+            assert (await call(a, "view_cart"))["items"] == []
+            order_id = placed["id"]
+            for name in ("track_order", "cancel_order"):
+                await call(b, name, "ORDER_NOT_FOUND", orderId=order_id)
+            tracked = await call(a, "track_order", orderId=order_id)
+            assert tracked["items"][0]["dish_id"] == dish
+            assert (await call(a, "cancel_order", orderId=order_id))["status"] == "CANCELLED"
+            await call(a, "cancel_order", "CANCELLATION_CLOSED", orderId=order_id)
+            with transaction(pool) as db:
+                rows = db.execute("select status from orders where confirmation_id=%s",
+                                  (args["confirmationId"],)).fetchall()
+                assert rows == [{"status": "CANCELLED"}]
+
+    asyncio.run(run())
+
+
+def test_mcp_checkout_safety(server, pool):
+    async def run():
+        async with mcp_client(server, evaluation_token(server)) as session:
+            await call(session, "preview_order", "CART_EMPTY")
+            await call(session, "add_to_cart", dishId="D0001")
+            stale = await call(session, "preview_order")
+            await call(session, "add_to_cart", dishId="D0001", quantity=5)
+            await call(session, "place_order", "STALE_CONFIRMATION",
+                       confirmationId=stale["confirmationId"], confirmed=True)
+            await call(session, "preview_order", "SPENDING_LIMIT", spendingLimit=2057)
+            preview = await call(session, "preview_order", spendingLimit=2058)
+            cid = preview["confirmationId"]
+            assert preview["total"] == 2058 and "HIGH_VALUE" in preview["warnings"]
+            for value in (False, "true", 1, None):
+                await call(session, "place_order", "INVALID_INPUT", confirmationId=cid,
+                           confirmed=value, confirmedTotal=2058, acceptBudgetOverrun=True)
+            await call(session, "place_order", "INVALID_INPUT", confirmationId=cid)
+            await call(session, "place_order", "INVALID_INPUT", confirmed=True)
+            await call(session, "place_order", "INVALID_CONFIRMATION", confirmationId=str(uuid4()), confirmed=True)
+            args = {"confirmationId": cid, "confirmed": True}
+            await call(session, "place_order", "TOTAL_MISMATCH", **args, confirmedTotal=1)
+            await call(session, "place_order", "HIGH_VALUE_CONFIRMATION_REQUIRED", **args)
+            await call(session, "place_order", "BUDGET_ACK_REQUIRED", **args, confirmedTotal=2058)
+            with transaction(pool) as db:
+                row = db.execute("select consumed_at,high_value_ack_at from order_confirmations where id=%s",
+                                 (cid,)).fetchone()
+                assert row["consumed_at"] is None and row["high_value_ack_at"] is not None
+            placed = await call(session, "place_order", **args, acceptBudgetOverrun=True)
+            assert placed["total"] == 2058
+            with transaction(pool) as db:
+                db.execute("update orders set created_at=now()-interval '125 seconds' where id=%s", (placed["id"],))
+            await call(session, "cancel_order", "CANCELLATION_CLOSED", orderId=placed["id"])
+            assert (await call(session, "track_order", orderId=placed["id"]))["status"] == "PREPARING"
+
+    asyncio.run(run())
+
+
+def test_mcp_simultaneous_placement(server, pool):
+    token = evaluation_token(server)
+
+    async def run():
+        async with mcp_client(server, token) as first, mcp_client(server, token) as second:
+            await call(first, "add_to_cart", dishId="D0001")
+            cid = (await call(first, "preview_order"))["confirmationId"]
+            args = {"confirmationId": cid, "confirmed": True}
+            results = await asyncio.gather(first.call_tool("place_order", args),
+                                           second.call_tool("place_order", args))
+            success, = [r.structuredContent for r in results if not r.isError]
+            rejected, = [r.structuredContent for r in results if r.isError]
+            assert success["status"] == "PLACED"
+            assert rejected["error"]["code"] == "CONFIRMATION_USED"
+            with transaction(pool) as db:
+                rows = db.execute("select id::text from orders where confirmation_id=%s", (cid,)).fetchall()
+                assert rows == [{"id": success["id"]}]
+
+    asyncio.run(run())
+
+
+def test_mcp_sanitizes_backend_errors(server, monkeypatch):
+    token = evaluation_token(server)
+
+    async def unavailable(self, request):
+        return httpx.Response(503, json={"code": "private-fixture", "detail": request.headers["authorization"]})
+
+    monkeypatch.setattr(httpx.ASGITransport, "handle_async_request", unavailable)
+
+    async def run():
+        async with mcp_client(server, token) as session:
+            result = await session.call_tool("view_cart", {})
+            assert result.isError and result.structuredContent["error"]["code"] == "SERVICE_UNAVAILABLE"
+            assert token not in str(result) and "private-fixture" not in str(result)
+
+    asyncio.run(run())
+
+
+def test_mcp_invalid_arguments_and_expiry(server, pool):
+    async def run():
+        async with mcp_client(server, evaluation_token(server)) as session:
+            for name, args in [
+                ("search_restaurants", {"filters": {"maxSpice": 6}}),
+                ("get_menu", {"restaurantId": "../private-fixture"}),
+                ("add_to_cart", {"dishId": "D0001", "quantity": "2"}),
+                ("add_to_cart", {"dishId": "D0001", "quantity": 0}),
+                ("view_cart", {"user_id": "private-fixture"}),
+                ("preview_order", {"spendingLimit": -1}),
+                ("place_order", {"confirmed": True, "confirmationId": "bad"}),
+                ("track_order", {"orderId": "invalid"}),
+                ("cancel_order", {"orderId": "invalid"}),
+            ]:
+                await call(session, name, "INVALID_INPUT", **args)
+            assert await call(session, "search_restaurants", filters={"maxEta": 1}) == {"restaurants": []}
+            await call(session, "search_restaurants", "UNKNOWN_ALLERGEN", filters={"allergens": "unknown"})
+            await call(session, "get_menu", "RESTAURANT_NOT_FOUND", restaurantId="R999")
+            await call(session, "add_to_cart", dishId="D0001")
+            cid = (await call(session, "preview_order"))["confirmationId"]
+            with transaction(pool) as db:
+                db.execute("""update order_confirmations set created_at=now()-interval '10 minutes',
+                              expires_at=now()-interval '1 minute' where id=%s""", (cid,))
+            await call(session, "place_order", "CONFIRMATION_EXPIRED", confirmationId=cid, confirmed=True)
+            assert (await call(session, "view_cart"))["total"] == 343
+
+    asyncio.run(run())

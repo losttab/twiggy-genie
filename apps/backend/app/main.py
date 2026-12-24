@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from .auth import AuthFailure, auth_error_response
 from .database import DatabaseUnavailable, open_pool
 from .food import CommerceError
+from .mcp_server import create_server, router as mcp_router
 from .routes.commerce import router as commerce_router
 from .routes.evaluation import router as evaluation_router
 from .routes.profile import router as profile_router
@@ -18,7 +19,9 @@ async def lifespan(app: FastAPI):
     pool = await run_in_threadpool(open_pool)
     app.state.db_pool = pool
     try:
-        yield
+        app.state.mcp = create_server()
+        async with app.state.mcp.session_manager.run():
+            yield
     finally:
         app.state.db_pool = None
         if pool is not None:
@@ -30,6 +33,7 @@ app.add_exception_handler(AuthFailure, auth_error_response)
 app.include_router(profile_router)
 app.include_router(evaluation_router)
 app.include_router(commerce_router)
+app.include_router(mcp_router)
 
 
 @app.exception_handler(CommerceError)
@@ -44,6 +48,11 @@ async def database_unavailable(_: Request, error: DatabaseUnavailable):
 
 @app.middleware("http")
 async def api_headers(request: Request, call_next):
+    if request.url.path == "/mcp":
+        # FastMCP owns JSON-RPC parsing, body limits and transport headers.
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
     if request.method in {"PUT", "POST", "PATCH"} and (
@@ -51,8 +60,7 @@ async def api_headers(request: Request, call_next):
         or len(await request.body()) > 16384
     ):
         response = JSONResponse({"code": "INVALID_REQUEST"}, status_code=413)
-    elif ((request.method == "PATCH" and request.url.path == "/api/cart"
-           or request.method == "POST" and request.url.path.startswith("/api/orders"))
+    elif (request.method in {"PUT", "POST", "PATCH"}
           and request.headers.get("content-type", "").split(";")[0].strip().lower() == "application/json"
           and (payload := await request.body()) and not payload.lstrip().startswith((b"{", b"["))):
         # Express's strict JSON parser rejects scalars before authentication.
@@ -71,9 +79,6 @@ async def invalid_request(request: Request, error: RequestValidationError):
     if request.url.path == "/api/profile" and not malformed:
         return JSONResponse({"error": "Invalid profile"}, status_code=400)
     if request.url.path == "/api/eval/token" and not malformed:
-        # FastAPI reports both an absent body and JSON null as missing input.
-        if error.body is None and (await request.body()).strip() == b"null":
-            return JSONResponse({"code": "INVALID_REQUEST"}, status_code=400)
         return JSONResponse({"error": "Invalid evaluation profile"}, status_code=400)
     return JSONResponse({"code": "INVALID_REQUEST"}, status_code=400)
 

@@ -1,8 +1,8 @@
 # Twiggy Genie architecture
 
-## FastAPI migration through Stage 6.6
+## FastAPI migration through Stage 6.7
 
-Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both also serve all nine commerce endpoints.
+Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Stage 6.7 makes FastAPI the local default and retains Express on 4000 for rollback and comparison. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both also serve all nine commerce endpoints.
 
 - **Stage 3 — authentication.** FastAPI's synchronous `CurrentUser` dependency in `app/auth.py` verifies bearer tokens remotely through Supabase Auth. It supplies the verified user ID and a request-scoped client carrying that token. The client factories in `app/supabase_client.py` disable session persistence and automatic refresh and close HTTP transports after use.
 - **Stage 4 — profiles.** `app/routes/profile.py` reads and upserts through PostgREST under the user's RLS policies. GET returns JSON null when no row exists. PUT derives ownership from authentication and validates the full profile with Pydantic, including paired coordinates.
@@ -10,7 +10,7 @@ Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI appli
 
 FastAPI applies no-store caching to API responses and a 16 KiB POST/PUT/PATCH body limit. For POST /api/eval/token, explicit JSON null gets HTTP 400 with `{"code":"INVALID_REQUEST"}` to match Express's strict JSON parser. An empty body or invalid profile object gets HTTP 400 with `{"error":"Invalid evaluation profile"}`.
 
-The Next.js browser client handles signup, confirmation redirects, login, session refresh and local logout through Supabase. Next.js proxies /api/profile to Express unless API_ORIGIN is overridden. Express verifies the bearer with getUser and validates profile updates with Zod.
+The browser uses Supabase directly for signup, confirmation, login, refresh and logout. Next.js proxies /api/profile to FastAPI unless API_ORIGIN overrides the destination. Commerce and evaluation clients use the API origin directly. The same-origin browser design requires no cross-origin API grants. Direct requests from a separate browser origin would require an explicit allowlist. See [startup and rollback](README.md#express-fallback).
 
 ### Stage 6.1 PostgreSQL access
 
@@ -19,6 +19,14 @@ FastAPI lifespan opens and closes one synchronous Psycopg pool per worker in a t
 Use `with transaction(request.app.state.db_pool) as conn` inside a synchronous service running in a worker thread. Bind values with `conn.execute(sql, params)` using %s placeholders. Dictionary rows preserve PostgreSQL types. Normal exit commits, exceptions roll back and checkout always ends. Driver errors map to a generic 503. Let business errors escape the transaction before handling them.
 
 Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. Never persist user IDs, JWTs or roles in session settings. Profile and evaluation routes still use the Supabase SDK.
+
+### Stage 6.7 security review
+
+The hosted postgres role has BYPASSRLS, CREATEDB and CREATEROLE. All eight application tables have RLS enabled but inactive for this role. Profile API calls use user-scoped PostgREST with a verified bearer. Evaluation uses an administrative Auth client only for account creation and compensating deletion. Direct commerce scopes profile, cart, confirmation and order operations by verified identity. Cart and order item access uses those owned parents. Catalog rows are shared. The transaction pool stores no session identity.
+
+A disposable PostgreSQL trial in `apps/backend/tests/test_runtime_role.py` tested a non-owner, NOBYPASSRLS runtime role via SET LOCAL ROLE. It used public schema USAGE, SELECT on the eight tables, INSERT on carts, cart_items, order_confirmations, orders and order_items, DELETE on cart_items, and UPDATE restricted to carts(version, active, spending_limit), cart_items(quantity), order_confirmations(consumed_at, high_value_ack_at) and orders(status). Row locks additionally needed UPDATE privilege on one column of profiles, restaurants and dishes. The trial used their key columns and policies with WITH CHECK (false) to prevent actual edits.
+
+The trial used owner policies on private parents and parent visibility on child rows. It set a verified owner inside each test transaction via transaction-local set_config. Missing context exposed no rows. Adopting this design requires separate login and connection provisioning, reviewing inherited grants, applying policies and wiring the transaction-local identity before the first query. A custom setting is supplied by trusted application code and cannot defend against arbitrary SQL execution by the same role. Keep explicit owner predicates and parameter binding. No hosted role, grant or policy was changed. Do not switch the connection string alone.
 
 ### Batch 1 · Stages 6.2–6.4
 
@@ -49,9 +57,19 @@ Migration 002 adds profile coordinates and a revision trigger, active carts and 
 - PUT /api/profile accepts paired lat and lng. Without them, use the selected city center and label the estimate city_center. No geocoding occurs. ETA in minutes is prep plus the ceiling of Haversine kilometers at 25 km/h converted to minutes. Use the longest prep for a cart, assuming parallel preparation. City-only evaluation profiles use city as the simulated delivery address. Cart city must match the profile.
 - The simulator uses PostgreSQL creation time. Tracking and cancellation lock the order and compute elapsed time. Every 60 seconds advances one stage through delivery at 240 seconds, independently of real ETA. Tracking persists overdue stages in sequence. Cancellation is allowed before 120 seconds only and is terminal. Rejected requests roll back. There are no background timers or push events, so stored status can lag until tracking.
 
+## M3 · Authenticated MCP tools
+
+`app/mcp_server.py` exposes the official SDK's FastMCP transport on the exact FastAPI path /mcp. FastAPI runs the existing bearer dependency before the SDK handles each request. A single stateless session manager runs per application lifespan. No user token is stored in the manager.
+
+Eight typed tools use the same in-process HTTPX ASGI adapter. Only the current Authorization header is forwarded to fixed FastAPI endpoints. Each endpoint validates the bearer again and applies the existing profile, ownership and commerce checks. The MCP layer has no database access. The extra Auth round trip per API request is intentional. Pydantic validates tool arguments and selects structured response fields, excluding raw restaurant descriptions. Unknown fields, validation failures and backend errors become sanitized MCP tool failures. HTTP authentication errors stay at the transport boundary.
+
+Search, menu and cart viewing are read-only. Adding units is cumulative. Preview can tighten a cap and creates a fresh confirmation. Tracking may persist simulator updates. Placement and cancellation are marked destructive and repeated successful operations cannot be applied twice. The add tool sends only the add action. The REST API retains the other cart mutations.
+
+Placement validates the explicit confirmation flag before any acknowledgement. When the caller supplies the separately approved exact total, the adapter calls POST /api/orders/acknowledge with the same confirmation ID and requires a positive result. POST /api/orders enforces all approvals, revalidation and atomic placement. These are separate HTTP requests and transactions, so an acknowledgement can survive a later rejection. The tool never supplies a missing approval, retries a write or mints a confirmation on behalf of placement. Clients are responsible for obtaining genuine user consent.
+
 ## Remaining work
 
-Validate hosted connectivity, authentication and production role privileges before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
+Before production, provision a restricted runtime role, validate it with hosted Auth and pooler access, rate-limit evaluation provisioning and monitor pool saturation. Remote MCP hosting, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
 
 ## Supabase PostgreSQL migration 001
 

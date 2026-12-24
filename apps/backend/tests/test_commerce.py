@@ -1,11 +1,9 @@
 import asyncio
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,7 +11,7 @@ import pytest
 from fastapi import Request
 
 from app.auth import AuthContext, AuthFailure, authenticate
-from app.database import open_pool, transaction
+from app.database import transaction
 from app.food import CommerceError, conflict, normalize
 from app.main import app
 
@@ -50,20 +48,6 @@ def test_missing_safety(bad):
     dish = {"veg_type": "veg", "jain_friendly": False, "allergens": [], **bad}
     with pytest.raises(CommerceError, match="SAFETY_DATA_MISSING"):
         conflict(dish, "nonveg", set())
-
-
-@pytest.fixture(scope="module")
-def pool():
-    if os.getenv("TWIGGY_TEST_CLUSTER") != "1":
-        pytest.skip("Run tests/run_postgres.py for isolated commerce integration tests")
-    url = os.environ["TEST_DATABASE_URL"]
-    assert url == os.environ["DATABASE_URL"]
-    assert urlsplit(url).hostname == "127.0.0.1" and urlsplit(url).query == "sslmode=disable"
-    db = open_pool()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 @pytest.fixture

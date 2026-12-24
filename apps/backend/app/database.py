@@ -1,6 +1,7 @@
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg
@@ -39,7 +40,9 @@ def open_pool() -> ConnectionPool[_Connection] | None:
             raise ValueError
         if params["host"] not in {"127.0.0.1", "::1"} or "hostaddr" in params:
             params["sslmode"] = "verify-full"
-            params.setdefault("sslrootcert", os.getenv("PGSSLROOTCERT") or "system")
+            ca = Path(__file__).resolve().parents[3] / "secrets/supabase-ca.pem"
+            use_ca = params["host"].endswith(".pooler.supabase.com") and ca.is_file()
+            params.setdefault("sslrootcert", os.getenv("PGSSLROOTCERT") or (str(ca) if use_ca else "system"))
         pool = ConnectionPool(
             connection_class=_Connection,
             kwargs={
