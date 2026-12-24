@@ -33,6 +33,9 @@ async def invalid_request(request: Request, error: RequestValidationError):
     if request.url.path == "/api/profile" and not malformed:
         return JSONResponse({"error": "Invalid profile"}, status_code=400)
     if request.url.path == "/api/eval/token" and not malformed:
+        # FastAPI reports both an absent body and JSON null as missing input.
+        if error.body is None and (await request.body()).strip() == b"null":
+            return JSONResponse({"code": "INVALID_REQUEST"}, status_code=400)
         return JSONResponse({"error": "Invalid evaluation profile"}, status_code=400)
     return JSONResponse({"code": "INVALID_REQUEST"}, status_code=400)
 

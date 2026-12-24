@@ -111,6 +111,19 @@ def test_invalid_payload_never_provisions(monkeypatch, body):
     assert result.status_code == 400 and result.json() == {"error": "Invalid evaluation profile"}
 
 
+@pytest.mark.parametrize("content", [b"null", b" \t null\r\n"])
+def test_explicit_json_null_is_a_parser_error(monkeypatch, content):
+    monkeypatch.setattr("app.routes.evaluation.admin_client", lambda: pytest.fail("Admin called"))
+    result = issue(content=content, headers={"Content-Type": "application/json"})
+    assert result.status_code == 400 and result.json() == {"code": "INVALID_REQUEST"}
+
+
+def test_empty_body_is_still_a_profile_error(monkeypatch):
+    monkeypatch.setattr("app.routes.evaluation.admin_client", lambda: pytest.fail("Admin called"))
+    result = issue(content=b"", headers={"Content-Type": "application/json"})
+    assert result.status_code == 400 and result.json() == {"error": "Invalid evaluation profile"}
+
+
 def test_malformed_and_oversized_json(monkeypatch):
     monkeypatch.setattr("app.routes.evaluation.admin_client", lambda: pytest.fail("Admin called"))
     for content, status in [(b"{", 400), (b"x" * 16385, 413)]:

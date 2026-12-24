@@ -1,10 +1,12 @@
 # Round 2 acceptance criteria
 
-Phase 3 implements M1, M2, the M3 token endpoint and deterministic commerce checks for M5. Hosted development checks cover authentication, ownership, checkout and tracking. MCP transport and tools, the M4 agent, model-facing injection tests and M6 remain pending. Preserve BRIEF.md as the source contract.
+The original Express Phase 3 implements M1, M2, the M3 token endpoint and deterministic commerce checks for M5. Preserve BRIEF.md as the source contract.
+
+**FastAPI migration status.** Stages 1–5 cover baseline verification, the parallel health endpoint, bearer authentication, profile GET/PUT and evaluation provisioning. Express remains the default backend. Stage 6 database compatibility, Stage 7 commerce migration and Stage 8 cutover remain pending. The token endpoint alone does not complete M3. MCP transport and tools, the M4 agent, model-facing injection tests and M6 remain pending.
 
 1. Supabase Auth sign-up, login, persistent sessions and logout. Authenticated GET and PUT /api/profile derive ownership from the verified bearer token. Store address, city, diet (veg, jain, eggetarian, nonveg), allergens and default INR budget. Isolate every cart and order by authenticated user.
 2. Search by cuisine, veg, price, rating and ETA (prep minutes plus distance-based travel to delivery address). Provide menus and carts. Reject closed restaurants. Simulate PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED with tracking and cancellation rules.
-3. POST /api/eval/token creates a fresh profiled user each time. Serve authenticated Streamable HTTP at /mcp with a per-user bearer token. Validate inputs and outputs with Zod. Verify with MCP Inspector or another real client.
+3. POST /api/eval/token accepts only city, diet, allergens and budget, creates a fresh profiled user each time and returns only the token. Both servers must distinguish explicit JSON null (`INVALID_REQUEST`) from an empty body or invalid profile object (`Invalid evaluation profile`) with HTTP 400. Serve authenticated Streamable HTTP at /mcp with a per-user bearer token. Validate typed inputs and outputs. Verify with MCP Inspector or another real client.
    - search_restaurants, get_menu, add_to_cart, view_cart
    - preview_order returns a confirmation ID. place_order requires a valid unexpired ID from that preview.
    - track_order, cancel_order

@@ -1,3 +1,15 @@
+# FastAPI migration · Stage 5 sign-off · 2026-12-24
+
+1. Established the Express baseline. The initially deferred PGlite suites passed during sign-off.
+2. Added FastAPI alongside Express with an isolated Python 3.14.5 environment and GET /health.
+3. Implemented remote bearer verification, isolated Supabase clients and request-scoped identity.
+4. Migrated GET and PUT /api/profile. Earlier live checks verified profile updates and cross-user RLS isolation with temporary accounts. The Next.js proxy was tested with a temporary origin override.
+5. Migrated POST /api/eval/token with shared validation, separate client roles and compensating cleanup. Earlier live checks verified distinct identities, token use and test-account cleanup. Fixed explicit JSON null handling without changing empty-body validation.
+
+**Final local checks.** 79 pytest and 32 Vitest tests passed. The latter include 24 commerce cases and one database case using isolated in-memory PGlite migrations. All 18 HTTP compatibility comparisons passed against a local Supabase simulation. Both TypeScript checks and both production builds passed. No hosted migrations or persistent record changes were made for this sign-off.
+
+**Pending.** Verify Python database compatibility, migrate commerce, then validate and cut over from Express. Interactive browser signup, external email delivery, MCP, Genie, intent evaluations and deployment are outside this sign-off.
+
 # Phase 3 · 2026-12-21
 
 Completed authenticated commerce services and nine HTTP routes. Migration 002 applied once to the seeded Supabase development project. No changes to catalog data. Reused the existing PostgreSQL driver and Phase 2 identity middleware.

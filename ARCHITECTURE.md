@@ -1,4 +1,16 @@
-# Phase 3 architecture
+# Twiggy Genie architecture
+
+## FastAPI migration through Stage 5
+
+Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Only Express serves commerce.
+
+- **Stage 3 — authentication.** FastAPI's synchronous `CurrentUser` dependency in `app/auth.py` verifies bearer tokens remotely through Supabase Auth. It supplies the verified user ID and a request-scoped client carrying that token. The client factories in `app/supabase_client.py` disable session persistence and automatic refresh and close HTTP transports after use.
+- **Stage 4 — profiles.** `app/routes/profile.py` reads and upserts through PostgREST under the user's RLS policies. GET returns JSON null when no row exists. PUT derives ownership from authentication and validates the full profile with Pydantic, including paired coordinates.
+- **Stage 5 — evaluation tokens.** `app/routes/evaluation.py` shares validation with profile updates through `EvaluationProfile`. The admin client creates a fresh confirmed account, the public client signs in and the user-scoped client inserts the profile after identity verification. Only the access token is returned. On failure after account creation, cleanup is attempted because Auth and PostgREST are separate transactions.
+
+FastAPI applies no-store caching to API responses and a 16 KiB POST/PUT body limit. For POST /api/eval/token, explicit JSON null gets HTTP 400 with `{"code":"INVALID_REQUEST"}` to match Express's strict JSON parser. An empty body or invalid profile object gets HTTP 400 with `{"error":"Invalid evaluation profile"}`.
+
+The Next.js browser client handles signup, confirmation redirects, login, session refresh and local logout through Supabase. Next.js proxies /api/profile to Express unless API_ORIGIN is overridden. Express verifies the bearer with getUser and validates profile updates with Zod.
 
 ## Commerce and migration 002
 
@@ -15,11 +27,9 @@ Migration 002 adds profile coordinates and a revision trigger, active carts and 
 - PUT /api/profile accepts paired lat and lng. Without them, use the selected city center and label the estimate city_center. No geocoding occurs. ETA in minutes is prep plus the ceiling of Haversine kilometers at 25 km/h converted to minutes. Use the longest prep for a cart, assuming parallel preparation. City-only evaluation profiles use city as the simulated delivery address. Cart city must match the profile.
 - The simulator uses PostgreSQL creation time. Tracking and cancellation lock the order and compute elapsed time. Every 60 seconds advances one stage through delivery at 240 seconds, independently of real ETA. Tracking persists overdue stages in sequence. Cancellation is allowed before 120 seconds only and is terminal. Rejected requests roll back. There are no background timers or push events, so stored status can lag until tracking.
 
-The browser Supabase client handles signup, confirmation redirects, login, session refresh and local logout. Next.js proxies /api/profile to Express. Middleware calls Supabase Auth getUser with the bearer token and scopes database requests to that same token. GET returns null before first save. PUT validates the full profile with Zod and upserts by verified user ID.
+## Remaining work
 
-POST /api/eval/token validates the four-field profile, provisions a confirmed account with random credentials using the admin client, signs in through a separate public client and inserts the profile under RLS. Only the access token is returned. Failed provisioning after account creation triggers a deletion attempt. Auth and database calls are separate transactions. No generated passwords are logged or returned.
-
-Planned hosting uses Vercel and Render. Express middleware verifies identity. Genie runs server-side with Vercel AI SDK and Groq and connects as the user to the same official MCP TypeScript SDK Streamable HTTP server as external clients. MCP adapters and commerce routes call shared services and guardrails. Keep credentials out of model context. Send structured catalog facts and omit raw descriptions from model inputs. Validate tool arguments against authenticated state.
+Verify Python database compatibility before porting commerce transactions, guardrails and lifecycle behavior. Validate parity before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
 
 ## Supabase PostgreSQL migration 001
 
