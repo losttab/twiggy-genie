@@ -14,13 +14,19 @@ globalThis.fetch = async () => Response.json({ id: user, role: "authenticated" }
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
 const results = [];
-for (const [path, body] of cases) {
+let confirmationId, orderId;
+for (const [route, input] of cases) {
+  const path = route.replace("$order", orderId);
+  const body = input?.confirmationId === "$preview" ? { ...input, confirmationId } : input;
   const response = await request(`http://127.0.0.1:${server.address().port}${path}`, {
-    method: body === null ? "GET" : "PATCH",
+    method: body === null ? "GET" : path === "/api/cart" ? "PATCH" : "POST",
     headers: { authorization: "Bearer fixture", "content-type": "application/json" },
     body: body === null ? undefined : JSON.stringify(body),
   });
-  results.push([response.status, response.headers.get("cache-control"), await response.json()]);
+  const result = await response.json();
+  if (result.confirmationId) confirmationId = result.confirmationId;
+  if (response.status === 201) orderId = result.id;
+  results.push([response.status, response.headers.get("cache-control"), result]);
 }
 server.close();
 process.stdout.write(JSON.stringify(results), () => process.exit(0));

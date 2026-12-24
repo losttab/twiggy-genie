@@ -48,7 +48,7 @@ Limit = Annotated[int, Field(ge=1, le=2147483647)]
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    @field_validator("quantity", "spendingLimit", mode="before", check_fields=False)
+    @field_validator("quantity", "spendingLimit", "confirmedTotal", mode="before", check_fields=False)
     @classmethod
     def integer(cls, value):
         # Omitted fields use their defaults. Explicit null is invalid.
@@ -87,3 +87,32 @@ class Clear(Action):
 
 
 Mutation = TypeAdapter(Annotated[Add | Remove | Update | Replace | Clear, Field(discriminator="action")])
+
+
+# Match z.uuid(), including nil and max, without accepting compact UUIDs or URNs.
+OrderId = Annotated[str, Field(pattern=(
+    r"(?i)^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    r"|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+))]
+
+
+class Preview(Action):
+    spendingLimit: Limit | None = None
+
+
+class Acknowledge(Action):
+    confirmationId: OrderId
+    confirmedTotal: int = Field(gt=0, le=9007199254740991)
+
+
+class Placement(Action):
+    confirmationId: OrderId
+    confirmed: bool
+    acceptBudgetOverrun: bool = False
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Explicit confirmation required")
+        return value

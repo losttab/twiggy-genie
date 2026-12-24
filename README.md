@@ -72,7 +72,7 @@ Both implementations return only a Supabase access token. Send `Authorization: B
 
 ## Commerce API
 
-Use either backend for restaurants, menus and carts. Use Express for preview, confirmation and orders. Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
+All nine routes are available on Express (4000, default) and FastAPI (8000). Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.
 
 | Method and path | Request and response |
 |---|---|
@@ -89,6 +89,8 @@ Use either backend for restaurants, menus and carts. Use Express for preview, co
 Discovery defaults to the profile city and open restaurants. Cuisine and city use case-insensitive exact matches. Rating is the restaurant rating. Price, spice and ETA filters are inclusive and must match the same dish. Rank by descending rating, lowest matching price or fastest matching ETA, then ID. The profile always constrains results.
 
 Add or preview can set a hard `spendingLimit`. A successful operation can only tighten the cap for that cart. Clear the cart to start over. A default budget is a preference. ABOVE_DEFAULT_BUDGET and HIGH_VALUE can both apply. Totals exclude fees and taxes. Carts allow one restaurant and 1–100 units per dish.
+
+Preview confirmations expire after five minutes. A cart edit, profile update or changed quote requires a fresh preview. Retrying an already committed placement returns HTTP 409 `CONFIRMATION_USED`. Track an order using the ID returned by successful placement. Tracking advances simulated status every 60 seconds using database time. Cancellation closes at 120 seconds. The simulator reaches delivery at 240 seconds.
 
 Run `node --env-file=.env.local database/verify-commerce.mjs` against seeded development data for hosted integration checks. It creates two temporary users, races two placements, adjusts timestamps only on test records and removes its accounts and associated data. See [architecture](ARCHITECTURE.md) for simulation timing and safety assumptions.
 

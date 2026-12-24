@@ -1,8 +1,8 @@
 # Twiggy Genie architecture
 
-## FastAPI migration through Stage 6.4
+## FastAPI migration through Stage 6.6
 
-Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both serve restaurant discovery, menus and carts. Only Express serves checkout and orders.
+Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Express on port 4000 remains the default backend. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both also serve all nine commerce endpoints.
 
 - **Stage 3 — authentication.** FastAPI's synchronous `CurrentUser` dependency in `app/auth.py` verifies bearer tokens remotely through Supabase Auth. It supplies the verified user ID and a request-scoped client carrying that token. The client factories in `app/supabase_client.py` disable session persistence and automatic refresh and close HTTP transports after use.
 - **Stage 4 — profiles.** `app/routes/profile.py` reads and upserts through PostgREST under the user's RLS policies. GET returns JSON null when no row exists. PUT derives ownership from authentication and validates the full profile with Pydantic, including paired coordinates.
@@ -26,6 +26,14 @@ Synchronous handlers in `app/routes/commerce.py` use CurrentUser and one transac
 
 `app/cart.py` scopes reads and writes to the verified owner, including item changes through the parent cart. Updates and replacements remove the old line before inserting its new value. Version increments, spending limits and items remain provisional until the quote passes. Shared locks stabilize dishes, cart lines and restaurant status. `app/food.py` checks normalized allergens and diet before any nonempty cart can commit. Failures unwind the transaction before HTTP error mapping. Clearing a cart deactivates it and retains historical items.
 
+### Batch 2 · Stages 6.5–6.6
+
+FastAPI's synchronous order routes call `app/orders.py` with a transaction and the authenticated user's locked profile for checkout. Preview can only tighten a cart cap. It stores the full server quote as JSONB with the cart version and profile revision. PostgreSQL generates a UUID and a five-minute expiry. Acknowledgement and placement acquire locks in profile, active cart, confirmation and quote order. Both compare a fresh quote against the stored JSONB in PostgreSQL.
+
+Placement requires explicit confirmation, a stored exact-total acknowledgement above ₹2,000 and consent to exceed the default budget when applicable. The conditional consumption statement uses one database clock reading for both expiry and consumption. The unique order confirmation key is a second duplicate safeguard. The same transaction copies dish names, prices, quantities, delivery address and ETA and retires the cart. A retry after commit returns HTTP 409 CONFIRMATION_USED. Another preview for the retired cart is stale.
+
+Tracking and cancellation lock the owned order before measuring elapsed time. Items are read through the owned order. Each overdue transition is applied separately under the existing database trigger. Timestamps are returned in UTC with millisecond precision.
+
 ## Commerce and migration 002
 
 After bearer verification, Express calls `commerce(userId)` in apps/backend/src/services/commerce.ts. Future MCP adapters can call searchRestaurants, getMenu, viewCart, mutateCart, previewOrder, acknowledgeHighValue, placeOrder, trackOrder and cancelOrder directly. Inputs are validated by Zod. Business failures throw CommerceError with a stable code in message and an HTTP status.
@@ -43,7 +51,7 @@ Migration 002 adds profile coordinates and a revision trigger, active carts and 
 
 ## Remaining work
 
-Port preview, confirmations, placement, tracking and cancellation. Test concurrent placement, ownership, budget and high-value confirmations. Validate parity before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
+Validate hosted connectivity, authentication and production role privileges before switching the default backend or retiring Express. Authenticated MCP transport, tools, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
 
 ## Supabase PostgreSQL migration 001
 

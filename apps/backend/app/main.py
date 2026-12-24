@@ -51,7 +51,8 @@ async def api_headers(request: Request, call_next):
         or len(await request.body()) > 16384
     ):
         response = JSONResponse({"code": "INVALID_REQUEST"}, status_code=413)
-    elif (request.method == "PATCH" and request.url.path == "/api/cart"
+    elif ((request.method == "PATCH" and request.url.path == "/api/cart"
+           or request.method == "POST" and request.url.path.startswith("/api/orders"))
           and request.headers.get("content-type", "").split(";")[0].strip().lower() == "application/json"
           and (payload := await request.body()) and not payload.lstrip().startswith((b"{", b"["))):
         # Express's strict JSON parser rejects scalars before authentication.
@@ -65,6 +66,8 @@ async def api_headers(request: Request, call_next):
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, error: RequestValidationError):
     malformed = any(item["type"] == "json_invalid" for item in error.errors())
+    if request.url.path.startswith("/api/orders") and not malformed:
+        return JSONResponse({"code": "INVALID_INPUT"}, status_code=400)
     if request.url.path == "/api/profile" and not malformed:
         return JSONResponse({"error": "Invalid profile"}, status_code=400)
     if request.url.path == "/api/eval/token" and not malformed:

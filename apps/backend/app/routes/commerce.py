@@ -4,11 +4,11 @@ from typing import Any
 from fastapi import APIRouter, Body, Request
 from pydantic import ValidationError
 
-from .. import cart, catalog
+from .. import cart, catalog, orders
 from ..auth import CurrentUser
 from ..database import transaction
 from ..food import CommerceError
-from ..schemas.commerce import Filters, Mutation, RestaurantId
+from ..schemas.commerce import Acknowledge, Filters, Mutation, OrderId, Placement, Preview, RestaurantId
 
 router = APIRouter(prefix="/api")
 
@@ -56,3 +56,37 @@ def mutate_cart(request: Request, user: CurrentUser, body: Any = Body(default=No
         change = Mutation.validate_python(body)
         updated = cart.edit(conn, user.user_id, current, change)
         return cart.quote(conn, profile, updated)
+
+
+@router.post("/orders/preview")
+def preview_order(request: Request, user: CurrentUser, body: Any = Body(default=None)):
+    with with_profile(request, user.user_id) as (conn, profile):
+        current = cart.active_cart(conn, user.user_id)
+        if not current:
+            raise CommerceError("CART_EMPTY")
+        data = Preview.model_validate({} if body is None else body)
+        return orders.preview(conn, profile, current, data.spendingLimit)
+
+
+@router.post("/orders/acknowledge")
+def acknowledge_order(request: Request, user: CurrentUser, body: Acknowledge):
+    with with_profile(request, user.user_id) as (conn, profile):
+        return orders.checkout(conn, profile, body)
+
+
+@router.post("/orders", status_code=201)
+def place_order(request: Request, user: CurrentUser, body: Placement):
+    with with_profile(request, user.user_id) as (conn, profile):
+        return orders.checkout(conn, profile, body)
+
+
+@router.get("/orders/{id}")
+def track_order(id: OrderId, request: Request, user: CurrentUser):
+    with transaction(request.app.state.db_pool) as conn:
+        return orders.lifecycle(conn, user.user_id, id, cancel=False)
+
+
+@router.post("/orders/{id}/cancel")
+def cancel_order(id: OrderId, request: Request, user: CurrentUser, body: Any = Body(default=None)):
+    with transaction(request.app.state.db_pool) as conn:
+        return orders.lifecycle(conn, user.user_id, id, cancel=True)

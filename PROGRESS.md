@@ -1,3 +1,11 @@
+# FastAPI commerce · Batch 2 · Stages 6.5–6.6 · 2026-12-24
+
+Implemented POST /api/orders/preview, POST /api/orders/acknowledge, POST /api/orders, GET /api/orders/{id} and POST /api/orders/{id}/cancel. Express remains the default backend. No cutover, hosted writes, schema changes, MCP or agent work.
+
+Verified 132 pytest tests and 32 Vitest tests with no failures or skips. The isolated PostgreSQL 17.12 suite checked ownership, approval thresholds, stale and expired previews, quote revalidation, item snapshots, database trigger rollback, concurrent placement, competing previews and racing cancellation/tracking. Four attempts on one confirmation persisted one order. A failed placement after item insertion left an unconsumed confirmation and active cart, then a retry succeeded.
+
+One pytest case compared 64 HTTP responses (38 earlier scenarios and 26 new scenarios) with simulated auth and separate local identities. It compared status, Cache-Control and JSON, checking generated UUID and timestamp formats separately. Both TypeScript checks and production builds passed. Hosted authentication and database behavior for FastAPI commerce remain unverified.
+
 # FastAPI commerce · Batch 1 · Stages 6.2–6.4 · 2026-12-24
 
 Migrated GET /api/restaurants, GET /api/restaurants/{id}/menu and GET/PATCH /api/cart. Synchronous Psycopg transactions lock the profile and active cart and check ownership explicitly. Catalog and cart share deterministic diet and allergen checks. Tests cover rollback, concurrent first adds, user isolation, spending caps, price changes and missing safety data.
