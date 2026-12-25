@@ -1,3 +1,11 @@
+# Genie natural-language action routing
+
+Added a deterministic path for clear add, preview and cancellation-preparation commands with request IDs. Less certain commands can yield a typed proposal for explicit review. Final placement and actual cancellation remain exclusive to the authenticated action controls. Both paths reuse the existing durable replay, conversation revision and commerce transaction checks. No new migration is required.
+
+A live Groq journey used simulated Supabase Auth and disposable PostgreSQL. The R001 menu took 5.082 seconds and 3711 reported tokens. A contextual request added one D0001 in 0.270 seconds with zero model calls. An indirect request produced a proposal in 2.903 seconds and 2438 tokens without changing the cart. Preview and explicit placement took 0.340 and 0.344 seconds. Tracking took 22.519 seconds and 4926 reported tokens, including an 18-second wait after a 429. The backend executed tracking once. The reply correctly said PLACED and gave the 30-minute estimate from placement without inventing a delivery clock time or implying dispatch. Cancellation preparation and explicit approval took 0.381 and 0.344 seconds without inference. The disposable database held one order.
+
+The complete disposable PostgreSQL suite passed 176 Python tests. All 32 Vitest tests and both production builds passed.
+
 # Genie transactional controls
 
 Added typed authenticated cart, preview, placement and cancellation controls. One PostgreSQL transaction covers the guarded commerce change and replayable conversation turn. The model retains its read-only tool list. No migration is required beyond migration 003.

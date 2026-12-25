@@ -103,3 +103,10 @@ Chat retains the four discovered read tools. The authenticated action route acce
 The transaction locks the owned conversation, checks for a replay, verifies expectedRevision and then takes the existing profile/cart or order locks. It validates and saves the authoritative outcome before commit. A persistence failure rolls back commerce. If the response is lost after commit, repeating the request ID and canonical payload returns the stored outcome. IDs are scoped to a conversation and the replay record is deleted with that conversation. No provider work runs on this path.
 
 Preview and cancellation preparation record typed pending actions in the assistant response. Approval resolves the pending ID within the owned conversation and checks action type and expiry. Checkout revalidates the current profile, cart version and saved price snapshot under lock, and high-value acknowledgement and placement commit together. Cancellation rechecks the current lifecycle state.
+
+
+### Natural-language routing
+
+The chat route loads owned history and checks a bounded whole-message grammar against the current request. A validated proposal with a requestId can go straight to the existing atomic action dispatcher only on this deterministic path. The dispatcher rechecks revision, ownership, current commerce rules and the durable replay record. The natural-language path restricts its action types to cart addition, preview and cancellation preparation.
+
+For less certain requests, Groq can return one typed proposal through a local response function. This function is separate from the four read-only MCP tools and cannot run commerce. The agent checks that a proposed dish or order ID came from the current request or validated tool data. The frontend must render the proposed target, quantity and limit for approval. Historical search price ceilings remain discovery preferences. Explicit cart limits stay in the cart and apply through the commerce backend.

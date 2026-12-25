@@ -1,9 +1,11 @@
 ﻿"""Short transactions for Genie history. All queries use the verified owner."""
 import json
+from collections import Counter
 
 from psycopg.types.json import Jsonb
 
 from .agent import Answer, price_cap
+from .action_intent import entities_from_results
 from .database import transaction
 
 HISTORY_BYTES = 6000
@@ -89,20 +91,19 @@ def save(pool, owner, cid, create, revision, request_id, message, answer):
 
 def append_turn(db, owner, cid, revision, request_id, message, answer):
     payload = answer.model_dump(mode="json")
-    entities = []
-    for result in payload["results"]:
-        for row in result.get("restaurants", [result])[:5]:
-            if row.get("id"):
-                entities.append({"id": row["id"], "name": row.get("name")})
-            for item in row.get("items", [])[:3]:
-                dish = item.get("id") or item.get("dishId") or item.get("dish_id")
-                if dish:
-                    entities.append({"id": dish, "name": item.get("name") or item.get("dish_name")})
+    entities = list(entities_from_results(payload["results"]))
+    dish_names = Counter((row.get("name") or "").casefold() for row in entities
+                         if row["id"].startswith("D"))
+    compact_entities = [
+        {**entity, "complete": len(entities) <= 12,
+         "uniqueName": dish_names[(entity.get("name") or "").casefold()] == 1}
+        for entity in entities[:12]
+    ]
     db.execute("""
         insert into conversation_messages(conversation_id,position,role,content,response,request_id)
         values (%s,%s,'user',%s,null,null), (%s,%s,'assistant',%s,%s,%s)
         """, (cid, 2 * revision + 1, message, cid, 2 * revision + 2, answer.reply,
-              Jsonb({**payload, "entities": entities[:12]}), request_id))
+              Jsonb({**payload, "entities": compact_entities}), request_id))
     db.execute("""update conversations set revision=revision+1,updated_at=now(),
                   price_ceiling=coalesce(%s,price_ceiling) where id=%s and user_id=%s""",
                (price_cap(message), cid, owner))

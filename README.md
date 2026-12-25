@@ -167,3 +167,10 @@ POST /api/genie/conversations/{id}/actions requires the caller's bearer, a new U
 - confirm_cancel takes pendingId and approved=true.
 
 A chat message or model-generated tool call does not approve an action. Render the validated results and pendingAction for the user.
+
+
+### Natural-language actions
+
+Send a unique UUID requestId with each chat message that may change commerce. Commands such as "Add two D0001 to my cart under INR 800", "Preview my order" and "Cancel order <id>" can add an item, build a preview or prepare cancellation. The cancellation request only prepares the confirmation. Retry the original message with the same requestId after a transport failure.
+
+A clear dish name can resolve against recent validated results. Conditional, indirect or otherwise less certain requests can return actionProposal for review. An exact command without requestId also returns a proposal. Render the proposed fields and submit them to the explicit action API only after the user approves. Placement and cancellation always use the explicit action API, including when a user types "yes" in chat.

@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/genie/conversations")
 class Control(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requestId: UUID
-    expectedRevision: Annotated[int, Field(strict=True, ge=1, le=2147483647)]
+    expectedRevision: Annotated[int, Field(strict=True, ge=0, le=2147483647)]
 
 
 class AddControl(Control):
@@ -53,6 +53,7 @@ class Approval(Control):
 
 ActionControl = Annotated[AddControl | PreviewControl | CancelControl | Approval,
                           Field(discriminator="action")]
+CONTROLS = {"add_to_cart": AddControl, "preview_order": PreviewControl, "prepare_cancel": CancelControl}
 
 
 def approved_pending(db, owner, cid, control):
@@ -119,26 +120,32 @@ def execute(db, owner, cid, control):
                   pendingAction=pending)
 
 
+def commit_action(pool, owner, cid, control, message, authorization, *, create=False):
+    with transaction(pool) as db:
+        if create:
+            db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing",
+                       (cid, owner))
+        state = conversations.owned(db, owner, cid, lock=True)
+        cached = conversations.replay(db, owner, cid, control.requestId, message)
+        if cached is not None:
+            return cached
+        if state["revision"] != control.expectedRevision:
+            raise conversations.ConversationError("CONVERSATION_CHANGED", 409)
+        answer = execute(db, owner, cid, control)
+        # Display fields can originate in the untrusted catalog.
+        for result in answer.results:
+            for item in getattr(result, "items", []):
+                field = "name" if hasattr(item, "name") else "dish_name"
+                setattr(item, field, redact_secrets(getattr(item, field), authorization))
+        conversations.append_turn(db, owner, cid, state["revision"], control.requestId, message, answer)
+        return answer
+
+
 @router.post("/{cid}/actions", response_model=Answer)
 def submit(cid: UUID, control: ActionControl, request: Request, user: CurrentUser):
-    owner = user.user_id
-    # Canonical, typed inputs only. Do not store headers or free-form approval text.
     message = control.model_dump_json(exclude={"requestId", "expectedRevision"})
     try:
-        with transaction(request.app.state.db_pool) as db:
-            state = conversations.owned(db, owner, cid, lock=True)
-            cached = conversations.replay(db, owner, cid, control.requestId, message)
-            if cached is not None:
-                return cached
-            if state["revision"] != control.expectedRevision:
-                raise conversations.ConversationError("CONVERSATION_CHANGED", 409)
-            answer = execute(db, owner, cid, control)
-            # Display fields can originate in the untrusted catalog.
-            for result in answer.results:
-                for item in getattr(result, "items", []):
-                    field = "name" if hasattr(item, "name") else "dish_name"
-                    setattr(item, field, redact_secrets(getattr(item, field), request.headers["authorization"]))
-            conversations.append_turn(db, owner, cid, state["revision"], control.requestId, message, answer)
-            return answer
+        return commit_action(request.app.state.db_pool, user.user_id, cid, control, message,
+                             request.headers["authorization"])
     except conversations.ConversationError as error:
         return JSONResponse({"code": error.code}, status_code=error.status)

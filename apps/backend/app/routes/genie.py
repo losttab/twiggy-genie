@@ -7,9 +7,14 @@ from groq import APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import conversations
-from ..agent import AgentError, Answer, answer, redact_secrets
+import re
+
+from ..action_intent import exact_action, unclear_dish
+from ..agent import AgentError, Answer, answer, price_cap, redact_secrets
 from ..auth import CurrentUser
 from ..database import DatabaseUnavailable
+from ..food import CommerceError
+from .genie_actions import CONTROLS, commit_action
 from .profile import get_profile
 
 router = APIRouter(prefix="/api")
@@ -41,7 +46,23 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
             conversations.load, pool, owner, cid, create, prompt.requestId, message)
         if cached is not None:
             return cached
-        result = await answer(request.app, authorization, message, defaults, history, cap)
+        action = exact_action(message, history, price_cap)
+        if action and prompt.requestId:
+            control = CONTROLS[action.action](
+                **action.model_dump(), requestId=prompt.requestId, expectedRevision=revision)
+            return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
+                                           authorization, create=create)
+        if action:
+            result = Answer(reply="Review the proposed action. No action has been taken.",
+                            toolsUsed=[], actionProposal=action)
+        elif unclear_dish(message, history) and re.match(r"(?i)(?:please )?add\b", message):
+            result = Answer(reply="Which dish ID should I add?", toolsUsed=[])
+        elif re.fullmatch(r"(?i)(?:yes|confirm(?: (?:my |the )?(?:order|cancellation))?|"
+                          r"(?:please )?place (?:my |the )?order)[.!?]*", message):
+            result = Answer(reply="Use the explicit confirmation control to approve an order or cancellation.",
+                            toolsUsed=[])
+        else:
+            result = await answer(request.app, authorization, message, defaults, history, cap)
         result.conversationId = cid
         # Scrub string values before serialization, retaining typed IDs and numbers.
         def scrub(value):
@@ -57,6 +78,8 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
         return await run_in_threadpool(conversations.save, pool, owner, cid, create, revision,
                                        prompt.requestId, message, result)
     except conversations.ConversationError as error:
+        return JSONResponse({"code": error.code}, status_code=error.status)
+    except CommerceError as error:
         return JSONResponse({"code": error.code}, status_code=error.status)
     except Exception as error:
         while isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
