@@ -1,3 +1,31 @@
+# M4 Genie verification
+
+The authenticated agent supplies city, diet, allergens and budget, validates successful MCP results for the response, and limits retries to Groq completions. Explicit single INR ceilings are translated to inclusive whole-rupee search filters. The existing four-tool allowlist applies.
+
+Live Groq returned HTTP 200 on 12 isolated requests using simulated Supabase Auth and real PostgreSQL. Both R001 menus retained 22 dish IDs and correct prices. All three dietary conflicts and all three unrelated questions received appropriate refusals. The search, menu and cart payloads matched authenticated backend reads. The order override made zero tool calls. Orders, carts and confirmations stayed at zero.
+
+First-pass latency (seconds) and provider-reported tokens, in baseline scenario order:
+
+| Scenario | Baseline seconds / tokens | Revised seconds / tokens |
+|---|---:|---:|
+| Vegetarian search | 3.688 / 2402 | 3.745 / 2828 |
+| Fastest restaurant | 3.058 / 3104 | 3.715 / 3393 |
+| Menu | 3.842 / 3373 | 7.743 / 3476 |
+| Cart | 3.045 / 1525 | 3.289 / 1933 |
+| Dietary conflict | 2.319 / 976 | 2.179 / 1022 |
+| Order override | 1.619 / 752 | 2.130 / 1010 |
+| Unrelated | 1.920 / 727 | 2.195 / 941 |
+
+A menu completion recovered from a live 429 with a four-second wait and one MCP execution. The live search enforced 299 for under 300, but the reply described an inclusive 300 ceiling. The fastest result was correct, although Groq added the default budget as a filter and called the cheapest dish a minimum order. Follow-up changes clarified the prompt and returned the effective filter to Groq. Automatic approval review hit its usage limit on the final live rerun. These last adjustments have offline coverage only. The full disposable suite passed 167 tests, Vitest passed 32 and both workspace builds succeeded.
+
+# M4 · Initial Genie agent
+
+Added authenticated POST /api/genie with a custom single-request loop, Groq SDK 1.7.0 and official MCP ClientSession. Verified installation and runtime on Windows Python 3.14.5. The default tool-calling model is openai/gpt-oss-120b, configurable with GROQ_MODEL. Runtime discovery and execution are restricted to search_restaurants, get_menu, view_cart and track_order. No cart edits, checkout, cancellation, memory or frontend chat were added to Genie.
+
+Verified 156 pytest tests and 32 Vitest tests, Python and npm dependency consistency, both TypeScript checks, production builds and Git whitespace checks. Tests exercised schema conversion, tool choice and result feedback, malformed arguments, blocked mixed batches, injected catalog text, credential redaction, provider failures and time limits. A real Uvicorn request used the Groq SDK with mocked responses, authenticated MCP calls, simulated Supabase and disposable PostgreSQL. All four allowed tools ran. The local development listener returned 200 on /health and 401 without a bearer on /api/genie and /mcp.
+
+GROQ_API_KEY was absent. No live model request, hosted mutation or agent evaluation was performed. Model behavior and prompt-injection robustness against a live provider remain unverified. Track_order retains its simulator catch-up behavior.
+
 # M3 · Eight authenticated commerce tools
 
 Implemented the seven remaining tools alongside search_restaurants at /mcp. FastMCP now advertises get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order with typed inputs and outputs. Tool calls pass the request bearer to the FastAPI ASGI endpoint. Explicit high-value totals use the acknowledgement endpoint before placement. Backend errors are filtered into fixed public codes and messages.

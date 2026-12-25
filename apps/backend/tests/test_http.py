@@ -167,6 +167,40 @@ def evaluation_token(server, diet="veg"):
     return server.post("/api/eval/token", json=profile).json()["token"]
 
 
+def test_genie_authenticated_mcp_loop(server, groq_stub):
+    requests, replies = groq_stub
+    assert server.post("/api/genie", json={"message": "menu"}).status_code == 401
+    token = evaluation_token(server)
+    headers = {"Authorization": "Bearer " + token}
+    replies.extend([
+        [("search_restaurants", {"filters": {"city": "Bengaluru"}})],
+        [("get_menu", {"restaurantId": "R001"})],
+        [("view_cart", {}), ("track_order", {"orderId": str(uuid4())})],
+        "The cart is empty.",
+    ])
+    result = server.post("/api/genie", headers=headers, json={"message": "Check restaurants, cart and order"},
+                         timeout=55)
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    body = result.json()
+    assert body["reply"] == "The cart is empty."
+    assert body["toolsUsed"] == ["search_restaurants", "get_menu", "view_cart", "track_order"]
+    restaurants, full_menu, full_cart = body["results"]
+    assert restaurants["restaurants"] and full_cart["items"] == []
+    assert full_menu == server.get("/api/restaurants/R001/menu", headers=headers).json()
+    assert len({d["id"] for d in full_menu["items"]}) > len({d["name"] for d in full_menu["items"]})
+    assert token not in str(requests) and "test-only-provider-key" not in str(requests)
+    last = requests[-1]
+    assert last["tool_choice"] == "none"
+    responses = [m for m in last["messages"] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in responses] == ["call_1_0", "call_2_0", "call_3_0", "call_3_1"]
+    search, menu, cart, missing = [json.loads(m["content"])["untrustedData"] for m in responses]
+    assert search["matchCount"] >= len(search["restaurants"]) > 0
+    assert menu["id"] == "R001" and all(d["veg_type"] == "veg" for d in menu["items"])
+    assert "lat" not in menu and "restaurant_id" not in menu["items"][0]
+    assert cart["items"] == [] and missing["error"]["code"] == "ORDER_NOT_FOUND"
+
+
 async def call(session, name, error=None, **args):
     result = await session.call_tool(name, args)
     assert result.isError == (error is not None), (name, result.content[0].text[:120])

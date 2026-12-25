@@ -102,6 +102,23 @@ Failures set `isError` and provide `structuredContent.error.code` and `message`.
 
 To verify without a hosted account, set TWIGGY_PG_BIN as above and run `.venv\Scripts\python.exe tests/run_postgres.py tests/test_http.py -k mcp` from apps/backend. The tests use the official ClientSession and Streamable HTTP transport against Uvicorn, with local test identities and disposable PostgreSQL. The latest full local run passed 142 Python tests and 32 Vitest tests, including the eight-tool workflow and a duplicate-placement race.
 
+## M4 · Genie foundation
+
+Set `GROQ_API_KEY` in the ignored root `.env.local` and optionally set `GROQ_MODEL` to a model supporting [local tool calling](https://console.groq.com/docs/tool-use/overview). The default is `openai/gpt-oss-120b`. Install the updated runtime dependencies with the setup commands above and restart `npm.cmd run dev:api`. Without the key, authenticated Genie requests return 503 AGENT_UNAVAILABLE. Other routes do not need Groq.
+
+Send POST /api/genie with a Supabase bearer in the header and one message of 1–2,000 characters. This PowerShell example assumes an existing access token in the current process environment.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/genie' `
+  -Headers @{ Authorization = "Bearer $env:TWIGGY_ACCESS_TOKEN" } `
+  -ContentType 'application/json' `
+  -Body (@{ message = 'Find vegetarian restaurants in Bengaluru under INR 400' } | ConvertTo-Json)
+```
+
+The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Each request starts fresh. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. There is no ordering, memory or chat UI in this phase. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
+
+Run `.venv\Scripts\python.exe -m pytest -q tests/test_agent.py` from apps/backend for offline tests. The full disposable suite also checks the authenticated HTTP endpoint through the official MCP client. The regression suite simulates Groq. Separate live measurements with isolated accounts are recorded in PROGRESS.md. Groq receives the verified city, diet, allergens and budget for the current request.
+
 ## Commerce API
 
 All nine routes are available on FastAPI (8000, default) and Express (4000, fallback). Send a bearer token and JSON request bodies. All amounts are integer rupees. Errors include a machine-readable `code`. Invalid input returns 400, invalid sessions 401, unavailable IDs 404 and commerce conflicts 409.

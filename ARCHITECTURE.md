@@ -67,9 +67,17 @@ Search, menu and cart viewing are read-only. Adding units is cumulative. Preview
 
 Placement validates the explicit confirmation flag before any acknowledgement. When the caller supplies the separately approved exact total, the adapter calls POST /api/orders/acknowledge with the same confirmation ID and requires a positive result. POST /api/orders enforces all approvals, revalidation and atomic placement. These are separate HTTP requests and transactions, so an acknowledgement can survive a later rejection. The tool never supplies a missing approval, retries a write or mints a confirmation on behalf of placement. Clients are responsible for obtaining genuine user consent.
 
+## M4 · Single-turn Genie
+
+POST /api/genie authenticates with the existing Supabase dependency. For each request, `app/agent.py` creates an official MCP ClientSession over an in-process HTTPX ASGI transport and a separate AsyncGroq client. The MCP destination is fixed and the user bearer is attached only to MCP traffic. The server rechecks identity on each MCP request and commerce endpoint. The authenticated profile reader supplies only city, diet, allergens and budget as untrusted JSON. The response carries validated MCP payloads separately from the generated reply.
+
+Genie discovers tools at runtime, intersects their names with a four-tool allowlist, inlines local schema references and supplies Groq function definitions. The orchestrator checks every tool name in the batch before dispatch, executes calls sequentially and pairs structured results with their tool call IDs. It uses the tool role for untrusted JSON, excludes raw exception details, limits search results, redacts credentials and bounds result size. These controls restrict execution. They cannot guarantee a model's factual accuracy or immunity to injection.
+
+A request permits four tool attempts and at most five model completions. The final call after exhausting the budget disables tool selection. Groq has a 15-second timeout and up to two application retries per completion for transient failures within the remaining deadline. Retry-After takes precedence over exponential backoff. SDK retries are disabled, MCP reads have a 10-second timeout, and the agent has a 45-second deadline. Tools run as the caller, including track_order's existing simulator catch-up. All conversation state is request-local.
+
 ## Remaining work
 
-Before production, provision a restricted runtime role, validate it with hosted Auth and pooler access, rate-limit evaluation provisioning and monitor pool saturation. Remote MCP hosting, Genie, agent evaluations and deployment are planned. Future model inputs must exclude raw descriptions and credentials.
+Before production, provision a restricted runtime role, validate it with hosted Auth and pooler access, rate-limit evaluation provisioning and monitor pool saturation. Additional live evaluations, remote MCP hosting, multi-turn ordering, frontend chat, agent evaluations and deployment remain pending. Future model inputs must exclude raw descriptions and credentials.
 
 ## Supabase PostgreSQL migration 001
 
