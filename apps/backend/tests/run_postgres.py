@@ -28,7 +28,7 @@ def initialize(url):
             )
 
 
-def run():
+def run(command=None):
     # A libpq host address or service override must never redirect a local test.
     for key in list(os.environ):
         if key.startswith("PG"):
@@ -56,7 +56,7 @@ def run():
             env = dict(os.environ, TEST_DATABASE_URL=url, DATABASE_URL=url,
                        SUPABASE_URL="http://127.0.0.1:1", SUPABASE_PUBLISHABLE_KEY="",
                        SUPABASE_SECRET_KEY="", TWIGGY_TEST_CLUSTER="1")
-            return subprocess.call([sys.executable, "-m", "pytest", "-q", *sys.argv[1:]],
+            return subprocess.call(command or [sys.executable, "-m", "pytest", "-q", *sys.argv[1:]],
                                    cwd=ROOT / "apps/backend", env=env)
         finally:
             subprocess.run([*ctl, "stop", "-m", "fast"], check=True)

@@ -128,3 +128,7 @@ The Genie endpoint returns one JSON document. MCP Streamable HTTP is internal to
 Result components render structured dishes, ETA, cart and order fields. Menu and tracking requests use direct authenticated reads. Catalog Add uses a bounded Genie cart command with replay protection. Quantity and removal use PATCH /api/cart with absolute quantities and reload backend totals. The cart refreshes after both routes. An application-level operation lock keeps local edits from overlapping. The existing backend transactions remain responsible for isolation across devices and clients.
 
 Checkout and cancellation use the pending action from the latest saved turn. The confirmation dialog binds the saved amount and collects the separate required consents. Action requests include the saved conversation revision and a fresh request ID. FastAPI revalidates the pending action and records the result atomically with the commerce change. Stale or expired previews are displayed as recoverable errors and are never automatically approved.
+
+### M6 measurement
+
+The evals runner starts a disposable PostgreSQL cluster and reuses the loopback Uvicorn test fixture. Each original intent receives a fresh evaluation bearer and conversation. The live path calls Groq without a provider fixture. Scoped traces capture model usage and MCP calls without adding a production telemetry endpoint. The official MCP client independently verifies discovery and cart access, and owner-scoped database reads check persisted outcomes. Fixture and live reports use distinct mode labels.

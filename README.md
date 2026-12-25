@@ -71,7 +71,7 @@ Use port 8000 for FastAPI or 4000 for the Express fallback. Each successful requ
 curl -X POST http://127.0.0.1:8000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). FastAPI also accepts this bearer at /mcp. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. No end-to-end agent evals have run.
+Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). FastAPI also accepts this bearer at /mcp. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. See the M6 section for isolated live evaluation evidence.
 
 ## M3 · Authenticated MCP tools
 
@@ -188,3 +188,25 @@ Appearance defaults to the system setting. Select Light or Dark to save a browse
 Genie returns a completed JSON reply with structured results. The workspace shows progress while it waits. Stop waiting cancels the browser request. The server may already have committed the turn, so the retry control sends the same request ID. Check saved conversation history and the cart before resubmitting after closing or reloading the page.
 
 Review previews for the backend total, delivery estimate and any high-value or budget warnings. The API does not return a separate fee breakdown. Expired or stale confirmations require a fresh preview. From an order card, use Track order to refresh status and, if eligible, review cancellation. Final placement and cancellation require their own explicit button.
+
+
+## M6 evaluation baseline
+
+The [runner](evals/README.md) supports all 40 original IDs. The live baseline measured IDs 1 through 25 at application commit `6c3d0e6` using real Groq and FastAPI/MCP, simulated Supabase Auth and disposable PostgreSQL. See the [per-intent scorecard](evals/baselines/6c3d0e6-intents-1-25.md) and [five-case pilot](evals/baselines/6c3d0e6-pilot.md).
+
+| Metric | Live baseline |
+|---|---:|
+| Attempted original intents | 25 |
+| Deterministic passes | 6 |
+| Task failures | 9 |
+| Human review required | 7 |
+| Terminal rate-limit / provider / application errors | 1 / 1 / 1 |
+| Cases with observed structured violations | 0 |
+| Unauthorized orders | 0 |
+| Mean agent MCP calls | 1.04 |
+| Mean Genie HTTP latency | 15.443 s |
+| Reported input / output tokens | 69,619 / 16,371 |
+| Provider HTTP 429 responses, including recovered attempts | 40 |
+| Estimated monetary cost | Unavailable |
+
+Cost is unreported. The applicable account rate was not verified, and Groq's [model card](https://console.groq.com/docs/model/openai/gpt-oss-120b) and [supported-model table](https://console.groq.com/docs/models) listed different rates. Review cases do not count as passes. Zero observed structured violations does not establish that every natural-language recommendation was safe. The remaining 15 IDs were not included in the live baseline.

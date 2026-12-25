@@ -1,3 +1,11 @@
+# Phase A M6 baseline
+
+Added an isolated runner for all 40 original intents, deterministic scoring, external MCP probes, structured telemetry and reproducible reports. The source dataset and production agent behavior remain unchanged.
+
+The deterministic smoke and six scoring tests passed. The live five-case pilot returned one pass and four task failures. The authorized 25-case baseline returned six passes, nine task failures, seven review cases and three terminal errors. It recorded 69,619 input and 16,371 output tokens, 90 model attempts and 26 agent MCP calls, 40 HTTP 429 responses and zero orders. Independent discovery and view_cart passed for 25/25 cases. No hosted records were touched. See the M6 README section for metrics, pricing limitations and retained failure evidence.
+
+All 176 Python regressions and 48 Vitest tests passed. Workspace TypeScript checks and both production builds passed.
+
 # Functional frontend integration
 
 Connected the composer and conversation navigation to authenticated Genie JSON responses and stored history. The workspace separates cancellable chat waits from mutation results, keeps a stable request ID for uncertain retries and renders structured recommendations, menu, cart and order data. Cart quantity and removal use the existing Commerce API. Checkout and cancellation use pending actions and explicit approval through Genie controls. The frontend displays the backend total and notes that no separate fee breakdown is provided. Browser token streaming awaits a streaming Genie endpoint.

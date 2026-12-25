@@ -3,7 +3,7 @@
 import asyncio
 import json
 import socket
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from threading import Thread
 import time
 from uuid import uuid4
@@ -20,6 +20,12 @@ from app.main import app
 
 @pytest.fixture
 def server(pool, monkeypatch):
+    with local_server(pool, monkeypatch) as client:
+        yield client
+
+
+@contextmanager
+def local_server(pool, monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://supabase.invalid")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fixture")
     monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_fixture")
