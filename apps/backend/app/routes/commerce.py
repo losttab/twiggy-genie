@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Request
 from pydantic import ValidationError
 
-from .. import cart, catalog, orders
+from .. import cart, catalog, commerce_actions, orders
 from ..auth import CurrentUser
 from ..database import transaction
 from ..food import CommerceError
@@ -17,11 +17,7 @@ router = APIRouter(prefix="/api")
 def with_profile(request: Request, user_id: str):
     with transaction(request.app.state.db_pool) as conn:
         # A stable owner lock also serializes concurrent first-cart creation.
-        profile = conn.execute(
-            "select * from profiles where user_id=%s for update", (user_id,)
-        ).fetchone()
-        if not profile:
-            raise CommerceError("PROFILE_REQUIRED")
+        profile = commerce_actions.lock_profile(conn, user_id)
         try:
             yield conn, profile
         except ValidationError:
@@ -52,20 +48,16 @@ def view_cart(request: Request, user: CurrentUser):
 @router.patch("/cart")
 def mutate_cart(request: Request, user: CurrentUser, body: Any = Body(default=None)):
     with with_profile(request, user.user_id) as (conn, profile):
-        current = cart.active_cart(conn, user.user_id)
-        change = Mutation.validate_python(body)
-        updated = cart.edit(conn, user.user_id, current, change)
-        return cart.quote(conn, profile, updated)
+        return commerce_actions.add(conn, profile, Mutation.validate_python(body))
 
 
 @router.post("/orders/preview")
 def preview_order(request: Request, user: CurrentUser, body: Any = Body(default=None)):
     with with_profile(request, user.user_id) as (conn, profile):
-        current = cart.active_cart(conn, user.user_id)
-        if not current:
+        if not cart.active_cart(conn, user.user_id):
             raise CommerceError("CART_EMPTY")
         data = Preview.model_validate({} if body is None else body)
-        return orders.preview(conn, profile, current, data.spendingLimit)
+        return commerce_actions.preview(conn, profile, data.spendingLimit)
 
 
 @router.post("/orders/acknowledge")
@@ -89,4 +81,4 @@ def track_order(id: OrderId, request: Request, user: CurrentUser):
 @router.post("/orders/{id}/cancel")
 def cancel_order(id: OrderId, request: Request, user: CurrentUser, body: Any = Body(default=None)):
     with transaction(request.app.state.db_pool) as conn:
-        return orders.lifecycle(conn, user.user_id, id, cancel=True)
+        return commerce_actions.cancel(conn, user.user_id, id)

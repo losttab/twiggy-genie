@@ -18,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, Tool
 from pydantic import BaseModel, Field, ValidationError
 
-from .schemas.mcp import Cart, OrderDetails, Restaurant, SearchResults
+from .schemas.mcp import Cart, Order, OrderDetails, OrderPreview, PendingAction, Restaurant, SearchResults
 
 RESULT_TYPES = {"search_restaurants": SearchResults, "get_menu": Restaurant,
                 "view_cart": Cart, "track_order": OrderDetails}
@@ -37,6 +37,9 @@ minPrice is the cheapest matching dish. Do not infer minimum orders or offer car
 Copy dish names and prices exactly, include dish IDs, never infer sizes or variants.
 Restaurant etaMinutes is the fastest matching delivery, dish etaMinutes is delivery
 including preparation. travelMinutes is transit alone. Never describe a minimum as typical.
+For order tracking, report the exact status. PLACED does not mean out for delivery.
+Report eta_minutes as an estimate recorded at placement, never as remaining time or a clock time.
+For requests to change the cart or order, direct the user to the explicit action controls.
 Use the available tools for restaurant, menu, cart and order facts. Ask one clarifying
 question if an ID or preference is unclear. Use INR and minutes. Never claim to add,
 change, preview, place or cancel orders. Do not invent results or guarantee allergy safety.
@@ -48,8 +51,9 @@ failures honestly. Search results may be partial. Answer concisely in the user's
 class Answer(BaseModel):
     reply: str
     toolsUsed: list[str]
-    results: list[SearchResults | Restaurant | Cart | OrderDetails] = Field(default_factory=list)
+    results: list[SearchResults | Restaurant | OrderPreview | Cart | OrderDetails | Order] = Field(default_factory=list)
     conversationId: UUID | None = None
+    pendingAction: PendingAction | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentError(Exception):

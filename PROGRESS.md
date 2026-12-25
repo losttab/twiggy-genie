@@ -1,3 +1,11 @@
+# Genie transactional controls
+
+Added typed authenticated cart, preview, placement and cancellation controls. One PostgreSQL transaction covers the guarded commerce change and replayable conversation turn. The model retains its read-only tool list. No migration is required beyond migration 003.
+
+A live journey on disposable PostgreSQL used Groq for menu discovery (4.87 seconds, 3720 tokens) and tracking (4.56 seconds, 4182 tokens). Explicit controls added D0001, previewed and approved the INR 343 order, then prepared and confirmed cancellation. The controls made no model calls. Tracking correctly reported PLACED but added unsupported timing prose. The prompt was tightened after this run and that wording change has no separate live measurement.
+
+Final regression checks passed 175 Python tests on disposable PostgreSQL and 32 Vitest tests. Both production builds and Git whitespace checks passed.
+
 # Genie conversation memory
 
 Migration 003 adds owner-scoped threads, ordered message pairs and optional request deduplication. Genie preserves its read-only tool set and stores recent context, validated responses and an explicit search ceiling. Hosted migration has not been applied.

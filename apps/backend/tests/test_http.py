@@ -454,3 +454,110 @@ def test_memory_revision_conflict(pool):
         assert len(conversations.messages(restarted, owner, cid, 0)) == 4
     finally:
         restarted.close()
+
+
+def test_genie_transactional_actions(server, groq_stub, monkeypatch, pool):
+    from concurrent.futures import ThreadPoolExecutor
+    from app import conversations
+    from app.database import DatabaseUnavailable
+
+    headers = {"Authorization": "Bearer " + evaluation_token(server)}
+    other = {"Authorization": "Bearer " + evaluation_token(server)}
+    requests, replies = groq_stub
+    replies.extend([[("get_menu", {"restaurantId": "R001"})], "Try D0001."])
+    first = server.post("/api/genie", headers=headers, json={"message": "Show menu R001"}).json()
+    cid = first["conversationId"]
+    path = f"/api/genie/conversations/{cid}/actions"
+
+    def body(action, revision, **fields):
+        return {"action": action, "expectedRevision": revision, "requestId": str(uuid4()), **fields}
+
+    def send(data, auth=headers):
+        return server.post(path, json=data, headers=auth)
+
+    add = body("add_to_cart", 1, dishId="D0001", quantity=6)
+    assert send(add, other).status_code == 404
+    assert send(body("add_to_cart", 1, dishId="D0002")).json()["code"] == "DIET_CONFLICT"
+    assert send(body("add_to_cart", 1, dishId="D0003")).json()["code"] == "ALLERGEN_CONFLICT"
+    assert send({**add, "spendingLimit": 1}).json()["code"] == "SPENDING_LIMIT"
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise DatabaseUnavailable("fixture")
+
+        patch.setattr(conversations, "append_turn", fail)
+        assert send(add).status_code == 503
+    assert server.get("/api/cart", headers=headers).json()["items"] == []
+
+    submissions = [add, add, {**add, "requestId": str(uuid4())}]
+    with ThreadPoolExecutor(3) as executor:
+        results = list(executor.map(send, submissions))
+    assert sorted(r.status_code for r in results) in ([200, 200, 409], [200, 409, 409])
+    assert server.get("/api/cart", headers=headers).json()["items"][0]["quantity"] == 6
+    winner = next(i for i, response in enumerate(results) if response.is_success)
+    replies.append(httpx.Response(400))
+    assert server.post("/api/genie", headers=headers, json={
+        "message": "What did I add?", "conversationId": cid}).status_code == 503
+    assert send(submissions[winner]).json() == results[winner].json()
+    assert server.get("/api/cart", headers=headers).json()["items"][0]["quantity"] == 6
+
+    preview = send(body("preview_order", 2)).json()
+    pending = preview["pendingAction"]
+    assert pending["requiresHighValueAcknowledgement"] and pending["requiresBudgetOverrunConsent"]
+    confirm = body("confirm_order", 3, approved=True, approvedTotal=pending["approvedTotal"],
+                   pendingId=pending["pendingId"], acknowledgeHighValue=True, acceptBudgetOverrun=True)
+    assert send({**confirm, "approved": False}).json()["code"] == "USER_APPROVAL_REQUIRED"
+    assert send({**confirm, "approvedTotal": 1}).json()["code"] == "TOTAL_MISMATCH"
+    assert send({**confirm, "acknowledgeHighValue": False}).json()["code"] == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+    assert send({**confirm, "acceptBudgetOverrun": False}).json()["code"] == "BUDGET_ACK_REQUIRED"
+
+    with ThreadPoolExecutor(2) as executor:
+        placed, replayed = list(executor.map(send, [confirm, confirm]))
+    assert placed.status_code == 200, placed.text
+    assert replayed.json() == placed.json()
+    order_id = placed.json()["results"][0]["id"]
+    assert server.get(f"/api/orders/{order_id}", headers=headers).json()["status"] == "PLACED"
+    pending = send(body("prepare_cancel", 4, orderId=order_id)).json()["pendingAction"]
+    cancelled = send(body("confirm_cancel", 5, pendingId=pending["pendingId"], approved=True))
+    assert cancelled.json()["results"][0]["status"] == "CANCELLED"
+    assert len(requests) == 3
+    with transaction(pool) as db:
+        assert db.execute("select count(*) as n from orders where id=%s", (order_id,)).fetchone()["n"] == 1
+
+
+@pytest.mark.parametrize("change,code", [
+    ("expired", "CONFIRMATION_EXPIRED"), ("cart", "STALE_CONFIRMATION"),
+    ("profile", "STALE_CONFIRMATION"),
+])
+def test_genie_revalidates_approved_preview(server, groq_stub, pool, change, code):
+    headers = {"Authorization": "Bearer " + evaluation_token(server)}
+    groq_stub[1].append("Ready.")
+    cid = server.post("/api/genie", json={"message": "Dinner"}, headers=headers).json()["conversationId"]
+    path = f"/api/genie/conversations/{cid}/actions"
+
+    def action(name, revision, **fields):
+        return server.post(path, headers=headers, json={
+            "action": name, "expectedRevision": revision, "requestId": str(uuid4()), **fields})
+
+    assert action("add_to_cart", 1, dishId="D0001").status_code == 200
+    pending = action("preview_order", 2).json()["pendingAction"]
+    if change == "cart":
+        assert server.patch("/api/cart", headers=headers, json={
+            "action": "add", "dishId": "D0001"}).status_code == 200
+    elif change == "profile":
+        assert server.put("/api/profile", headers=headers, json={
+            "address": "New address", "city": "Bengaluru", "diet": "veg",
+            "allergens": ["tree_nut"], "budget": 501}).status_code == 200
+    else:
+        # Past the preview window without sleeping. Keep the original valid expiry
+        # duration by shifting the creation timestamp as well.
+        with transaction(pool) as db:
+            db.execute("""update order_confirmations
+                          set created_at=created_at-interval '6 minutes',
+                              expires_at=expires_at-interval '6 minutes' where id=%s""",
+                       (pending["confirmationId"],))
+    result = action("confirm_order", 3, pendingId=pending["pendingId"], approved=True,
+                    approvedTotal=pending["approvedTotal"])
+    assert result.json() == {"code": code}
+    with transaction(pool) as db:
+        assert db.execute("select 1 from orders where confirmation_id=%s",
+                          (pending["confirmationId"],)).fetchone() is None

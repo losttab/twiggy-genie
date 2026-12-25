@@ -95,3 +95,11 @@ The development database has migration 001 applied. The importer binds serialize
 - orders(id, user_id, restaurant_id, confirmation_id, address_snapshot, total, status, created_at), order_items(order_id, restaurant_id, dish_id, quantity, unit_price). Composite foreign keys enforce restaurant and confirmation ownership. A unique confirmation ID prevents reuse. Keep historical carts for referenced confirmations.
 
 All eight tables have RLS. Anonymous access is revoked. Authenticated users can read catalog data and their own rows, including items through parent policies. Client writes are limited to inserting and updating their own profile. Derive ownership from verified identity. Keep privileged Supabase access confined to backend provisioning. Intents are eval fixtures only.
+
+### Transactional Genie action controls
+
+Chat retains the four discovered read tools. The authenticated action route accepts typed controls directly from the caller, including separate approval for placement or cancellation. Genie and the REST endpoints behind MCP share transaction-level commerce services. The action path avoids an MCP HTTP round trip so commerce changes, conversation messages and the stored replay response use the same transaction.
+
+The transaction locks the owned conversation, checks for a replay, verifies expectedRevision and then takes the existing profile/cart or order locks. It validates and saves the authoritative outcome before commit. A persistence failure rolls back commerce. If the response is lost after commit, repeating the request ID and canonical payload returns the stored outcome. IDs are scoped to a conversation and the replay record is deleted with that conversation. No provider work runs on this path.
+
+Preview and cancellation preparation record typed pending actions in the assistant response. Approval resolves the pending ID within the owned conversation and checks action type and expiry. Checkout revalidates the current profile, cart version and saved price snapshot under lock, and high-value acknowledgement and placement commit together. Cancellation rechecks the current lifecycle state.

@@ -12,6 +12,7 @@ from .mcp_server import create_server, router as mcp_router
 from .routes.commerce import router as commerce_router
 from .routes.evaluation import router as evaluation_router
 from .routes.genie import router as genie_router
+from .routes.genie_actions import router as genie_actions_router
 from .routes.profile import router as profile_router
 
 
@@ -36,6 +37,7 @@ app.include_router(evaluation_router)
 app.include_router(commerce_router)
 app.include_router(mcp_router)
 app.include_router(genie_router)
+app.include_router(genie_actions_router)
 
 
 @app.exception_handler(CommerceError)

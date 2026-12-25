@@ -87,3 +87,14 @@ class OrderItem(BaseModel):
 
 class OrderDetails(Order):
     items: list[OrderItem]
+
+
+class PendingAction(BaseModel):
+    pendingId: UUID
+    action: Literal["confirm_order", "confirm_cancel"]
+    expiresAt: AwareDatetime
+    confirmationId: UUID | None = None
+    orderId: UUID | None = None
+    approvedTotal: int | None = None
+    requiresHighValueAcknowledgement: bool = False
+    requiresBudgetOverrunConsent: bool = False

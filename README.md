@@ -122,7 +122,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/genie' `
   -Body (@{ message = 'Find vegetarian restaurants in Bengaluru under INR 400' } | ConvertTo-Json)
 ```
 
-The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Ordering and the chat UI remain pending. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
+The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Authenticated Genie action controls are available through the API. The chat UI remains pending. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
 
 Run `.venv\Scripts\python.exe -m pytest -q tests/test_agent.py` from apps/backend for offline tests. The full disposable suite also checks the authenticated HTTP endpoint through the official MCP client. The regression suite simulates Groq. Separate live measurements with isolated accounts are recorded in PROGRESS.md. Groq receives the verified city, diet, allergens and budget for the current request.
 
@@ -155,3 +155,15 @@ Run `node --env-file=.env.local database/verify-commerce.mjs` against seeded dev
 - apps/frontend and apps/backend contain the npm workspaces. tests contains Vitest API and database checks.
 - database/migrations and database/seed contain SQL and import code. evals is reserved for later.
 - [Dataset audit](data/README.md) · [Requirements](REQUIREMENTS.md) · [Architecture](ARCHITECTURE.md) · [Progress](PROGRESS.md)
+
+### Genie action controls
+
+POST /api/genie/conversations/{id}/actions requires the caller's bearer, a new UUID requestId and expectedRevision (the current turn count from the conversation list). On transport failure, retry the same requestId and payload. On CONVERSATION_CHANGED, refresh history before deciding whether to submit a new action.
+
+- add_to_cart takes dishId and optional quantity and spendingLimit.
+- preview_order takes optional spendingLimit and returns a cart preview and pendingAction.
+- confirm_order takes pendingId, approved=true and approvedTotal. Include acknowledgeHighValue=true and acceptBudgetOverrun=true only after the user explicitly accepts the corresponding warnings.
+- prepare_cancel takes orderId and returns the current order and pendingAction.
+- confirm_cancel takes pendingId and approved=true.
+
+A chat message or model-generated tool call does not approve an action. Render the validated results and pendingAction for the user.

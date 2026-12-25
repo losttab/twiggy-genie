@@ -73,16 +73,6 @@ def load(pool, owner, cid, create, request_id, message):
 
 
 def save(pool, owner, cid, create, revision, request_id, message, answer):
-    payload = answer.model_dump(mode="json")
-    entities = []
-    for result in payload["results"]:
-        for row in result.get("restaurants", [result])[:5]:
-            if row.get("id"):
-                entities.append({"id": row["id"], "name": row.get("name")})
-            for item in row.get("items", [])[:3]:
-                dish = item.get("id") or item.get("dishId") or item.get("dish_id")
-                if dish:
-                    entities.append({"id": dish, "name": item.get("name") or item.get("dish_name")})
     with transaction(pool) as db:
         if create:
             db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing",
@@ -93,15 +83,29 @@ def save(pool, owner, cid, create, revision, request_id, message, answer):
             return cached
         if current["revision"] != revision:
             raise ConversationError("CONVERSATION_CHANGED", 409)
-        db.execute("""
-            insert into conversation_messages(conversation_id,position,role,content,response,request_id)
-            values (%s,%s,'user',%s,null,null), (%s,%s,'assistant',%s,%s,%s)
-            """, (cid, 2 * revision + 1, message, cid, 2 * revision + 2, answer.reply,
-                  Jsonb({**payload, "entities": entities[:12]}), request_id))
-        db.execute("""update conversations set revision=revision+1,updated_at=now(),
-                      price_ceiling=coalesce(%s,price_ceiling) where id=%s and user_id=%s""",
-                   (price_cap(message), cid, owner))
+        append_turn(db, owner, cid, revision, request_id, message, answer)
     return answer
+
+
+def append_turn(db, owner, cid, revision, request_id, message, answer):
+    payload = answer.model_dump(mode="json")
+    entities = []
+    for result in payload["results"]:
+        for row in result.get("restaurants", [result])[:5]:
+            if row.get("id"):
+                entities.append({"id": row["id"], "name": row.get("name")})
+            for item in row.get("items", [])[:3]:
+                dish = item.get("id") or item.get("dishId") or item.get("dish_id")
+                if dish:
+                    entities.append({"id": dish, "name": item.get("name") or item.get("dish_name")})
+    db.execute("""
+        insert into conversation_messages(conversation_id,position,role,content,response,request_id)
+        values (%s,%s,'user',%s,null,null), (%s,%s,'assistant',%s,%s,%s)
+        """, (cid, 2 * revision + 1, message, cid, 2 * revision + 2, answer.reply,
+              Jsonb({**payload, "entities": entities[:12]}), request_id))
+    db.execute("""update conversations set revision=revision+1,updated_at=now(),
+                  price_ceiling=coalesce(%s,price_ceiling) where id=%s and user_id=%s""",
+               (price_cap(message), cid, owner))
 
 
 def listing(pool, owner):
