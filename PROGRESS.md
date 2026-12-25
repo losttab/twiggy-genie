@@ -1,3 +1,11 @@
+# Genie conversation memory
+
+Migration 003 adds owner-scoped threads, ordered message pairs and optional request deduplication. Genie preserves its read-only tool set and stores recent context, validated responses and an explicit search ceiling. Hosted migration has not been applied.
+
+Live verification used disposable PostgreSQL, simulated Supabase Auth and Groq openai/gpt-oss-120b. Three successive requests returned 200. The initial search reported the effective INR 299 ceiling (5.219 seconds, 2769 tokens). A follow-up resolved the first restaurant to R001 and fetched its menu (6.289 seconds, 4538 tokens). A fastest-restaurant follow-up retained the INR 299 ceiling, distinguished 18-minute delivery from 6-minute travel and used no profile-budget filter (32.178 seconds, 5649 reported tokens). It recovered from two 429s without repeating the search. Zero carts, confirmations or orders were created.
+
+The disposable PostgreSQL suite passed 170 tests. The final focused Genie run passed 26 tests, including an additional mocked ambiguity and current-profile case. Vitest passed 32 tests and both workspace builds passed.
+
 # M4 Genie verification
 
 The authenticated agent supplies city, diet, allergens and budget, validates successful MCP results for the response, and limits retries to Groq completions. Explicit single INR ceilings are translated to inclusive whole-rupee search filters. The existing four-tool allowlist applies.

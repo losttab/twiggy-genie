@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from app import agent
+from app import conversations
 from app.auth import authenticate
 from app.main import app
 from app.routes.profile import get_profile
@@ -18,7 +19,9 @@ TOKEN = "fixture-session-private"
 @pytest.fixture
 def ask(monkeypatch, groq_stub):
     monkeypatch.setenv("DATABASE_URL", "")
-    monkeypatch.setitem(app.dependency_overrides, authenticate, lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, authenticate, lambda: SimpleNamespace(user_id="fixture"))
+    monkeypatch.setattr(conversations, "load", lambda *args: (0, [], None, None))
+    monkeypatch.setattr(conversations, "save", lambda *args: args[-1])
     monkeypatch.setitem(app.dependency_overrides, get_profile, lambda: None)
 
     def send(**body):
@@ -39,7 +42,9 @@ def test_dynamic_discovery_and_redaction(ask, groq_stub, monkeypatch):
     monkeypatch.setenv("GROQ_MODEL", "fixture-model")
     replies.append("Which restaurant?")
     response = ask(message="Find lunch " + TOKEN + " Bearer private-example")
-    assert response.json() == {"reply": "Which restaurant?", "toolsUsed": [], "results": []}
+    body = response.json()
+    assert body.pop("conversationId")
+    assert body == {"reply": "Which restaurant?", "toolsUsed": [], "results": []}
     request, = requests
     assert request["model"] == "fixture-model" and request["tool_choice"] == "auto"
     assert TOKEN not in str(request) and "private-example" not in str(request)
@@ -179,3 +184,26 @@ def test_validated_order_and_invalid_tool_data():
     assert answer.results[0].status == "PLACED"
     assert "INVALID_TOOL_RESULT" in agent.feedback("get_menu", result, answer)
     assert len(answer.results) == 1
+
+
+def test_history_context_budget():
+    rows = [{"role": "user", "content": chr(8377) * 2000, "entities": []} for _ in range(16)]
+    history = conversations.context_for(rows)
+    assert 0 < len(history) < len(rows)
+    assert len(json.dumps(history, ensure_ascii=False).encode("utf8")) <= conversations.HISTORY_BYTES
+
+
+def test_current_profile_precedes_history_and_ambiguity(ask, groq_stub, monkeypatch):
+    profile = Profile(address=None, lat=None, lng=None, city="Bengaluru",
+                      allergens=["peanut"], diet="jain", budget=400)
+    monkeypatch.setitem(app.dependency_overrides, get_profile, lambda: profile)
+    old = [{"role": "assistant", "text": "Two options, R001 and R085. Old preference: nonveg.",
+            "entities": []}]
+    monkeypatch.setattr(conversations, "load", lambda *args: (2, old, 299, None))
+    requests, replies = groq_stub
+    replies.append("Which restaurant did you mean, R001 or R085?")
+    response = ask(message="Show its menu", conversationId="00000000-0000-4000-8000-000000000001")
+    assert response.json()["toolsUsed"] == []
+    assert '"diet": "jain"' in requests[0]["messages"][1]["content"]
+    assert "Current profile safety rules take precedence" in requests[0]["messages"][2]["content"]
+    assert "Ask if a reference is ambiguous" in requests[0]["messages"][2]["content"]

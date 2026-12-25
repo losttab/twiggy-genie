@@ -400,3 +400,57 @@ def test_mcp_invalid_arguments_and_expiry(server, pool):
             assert (await call(session, "view_cart"))["total"] == 343
 
     asyncio.run(run())
+
+
+def test_genie_memory(server, groq_stub):
+    requests, replies = groq_stub
+    first = {"Authorization": "Bearer " + evaluation_token(server)}
+    second = {"Authorization": "Bearer " + evaluation_token(server)}
+    request_id = str(uuid4())
+    prompt = {"message": "Find food under " + chr(8377) + "300", "requestId": request_id}
+    replies.extend([[("search_restaurants", {"filters": {}})], "Try restaurant R001."])
+    initial = server.post("/api/genie", headers=first, json=prompt)
+    assert initial.status_code == 200, initial.text
+    cid = initial.json()["conversationId"]
+    base = "/api/genie/conversations"
+    path = base + "/" + cid
+    assert server.post("/api/genie", headers=first, json=prompt).json() == initial.json()
+    assert len(requests) == 2
+    assert server.get(base, headers=second).json() == []
+    assert server.get(path + "/messages", headers=second).status_code == 404
+    assert server.delete(path, headers=second).status_code == 404
+    followup = {"message": "Find a faster one", "conversationId": cid}
+    assert server.post("/api/genie", headers=second, json=followup).status_code == 404
+    replies.extend([[("search_restaurants", {"filters": {"sort": "eta"}})], "Here is a faster option."])
+    result = server.post("/api/genie", headers=first, json=followup)
+    assert result.status_code == 200, result.text
+    assert "R001" in str(requests[-1]["messages"])
+    assert "299" in str(requests[-1]["messages"][-2])
+    replies.append(httpx.Response(400))
+    assert server.post("/api/genie", headers=first, json=followup).status_code == 503
+    history = server.get(path + "/messages", headers=first).json()
+    assert [m["position"] for m in history] == [1, 2, 3, 4]
+    assert history[1]["response"] == initial.json()
+    assert server.delete(path, headers=first).status_code == 204
+    assert server.get(path + "/messages", headers=first).status_code == 404
+
+
+def test_memory_revision_conflict(pool):
+    from app import conversations
+    from app.agent import Answer
+    from app.database import open_pool
+
+    owner, cid = uuid4(), uuid4()
+    with transaction(pool) as db:
+        db.execute("insert into auth.users values (%s)", (owner,))
+    result = Answer(reply="Saved", toolsUsed=[], conversationId=cid)
+    conversations.save(pool, owner, cid, True, 0, None, "first", result)
+    restarted = open_pool()
+    try:
+        assert conversations.load(restarted, owner, cid, False, None, "next")[0] == 1
+        conversations.save(pool, owner, cid, False, 1, None, "second", result)
+        with pytest.raises(conversations.ConversationError, match="CONVERSATION_CHANGED"):
+            conversations.save(restarted, owner, cid, False, 1, None, "stale", result)
+        assert len(conversations.messages(restarted, owner, cid, 0)) == 4
+    finally:
+        restarted.close()
