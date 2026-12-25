@@ -185,3 +185,21 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Conversation cards use the existing theme tokens and workspace breakpoints. */
+.conversation, .conversation-messages, .result-stack { display: grid; align-content: start; gap: .8rem; }
+.conversation { flex: 1; }
+.message { display: grid; gap: .45rem; min-width: 0; font-size: .9rem; }
+.message-user { margin-left: auto; max-width: 90%; padding: .65rem .85rem; border-radius: .9rem; background: var(--accent); }
+.message-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.commerce-card { display: grid; gap: .55rem; padding: .8rem; overflow-wrap: anywhere; }
+.commerce-card > .button { justify-self: start; }
+.dish-list li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding-block: .55rem; border-top: 1px solid var(--border); }
+.quantity-controls { display: flex; align-items: center; gap: .25rem; margin-top: .2rem; }
+.quantity-controls .button, .cart-items .button { min-height: 1.95rem; padding: 0 .5rem; }
+.history-list .button[aria-current] { background: var(--accent); }
+.consent { display: flex; align-items: flex-start; gap: .6rem; font-size: .9rem; }
+.consent input { accent-color: var(--primary); margin-top: .2rem; }
+.composer-in-thread { position: sticky; bottom: .45rem; }
+.genie-reply summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: .84rem; }
+.genie-reply p { margin-block: .5rem; }

@@ -116,4 +116,15 @@ For less certain requests, Groq can return one typed proposal through a local re
 
 The Next.js shell uses semantic theme variables with Tailwind layout utilities. A small document-head script applies local appearance preferences before rendering. Native modal dialogs handle conversation history and mobile drawers.
 
-The Supabase browser singleton manages session restoration and sign-out. Private reads use the current bearer through same-origin Next.js rewrites to FastAPI. The typed client can refresh a rejected token once, checks identity before replay and avoids retries for network failures. The workspace remounts private UI on account changes and aborts pending reads. The profile editor is gated on browser session restoration, while FastAPI remains the authorization boundary. Prepared Genie and commerce contracts are not wired to submission controls in this phase.
+The Supabase browser singleton manages session restoration and sign-out. Private reads use the current bearer through same-origin Next.js rewrites to FastAPI. The typed client can refresh a rejected token once, checks identity before replay and avoids retries for network failures. The workspace remounts private UI on account changes and aborts pending reads. The profile editor is gated on browser session restoration, while FastAPI remains the authorization boundary. The integration uses the same typed client for reads and authenticated submissions.
+
+
+### Functional frontend integration
+
+The composer submits POST /api/genie through lib/api.ts. The workspace remembers only the selected conversation ID per account and reloads owned messages by position. The use-genie hook serializes browser writes, aborts obsolete reads and keeps the same request ID for an uncertain chat or control retry. A network failure is not proof that the server aborted. A user who reloads should check persisted history and the cart before retrying an interrupted operation.
+
+The Genie endpoint returns one JSON document. MCP Streamable HTTP is internal to the tool path. The UI uses progress and an abortable request rather than adding a streaming bridge or simulating tokens. A failed read after a known successful write can be refreshed separately.
+
+Result components render structured dishes, ETA, cart and order fields. Menu and tracking requests use direct authenticated reads. Catalog Add uses a bounded Genie cart command with replay protection. Quantity and removal use PATCH /api/cart with absolute quantities and reload backend totals. The cart refreshes after both routes. An application-level operation lock keeps local edits from overlapping. The existing backend transactions remain responsible for isolation across devices and clients.
+
+Checkout and cancellation use the pending action from the latest saved turn. The confirmation dialog binds the saved amount and collects the separate required consents. Action requests include the saved conversation revision and a fresh request ID. FastAPI revalidates the pending action and records the result atomically with the commerce change. Stale or expired previews are displayed as recoverable errors and are never automatically approved.

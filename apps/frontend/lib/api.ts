@@ -1,5 +1,6 @@
 import type {
-  ActionControl, Cart, Conversation, ConversationMessage, GeniePrompt, GenieResponse, Profile, ProfileUpdate,
+  ActionControl, Cart, CartChange, Conversation, ConversationMessage, GeniePrompt, GenieResponse,
+  OrderDetails, Profile, ProfileUpdate, Restaurant,
 } from "./contracts";
 
 type Session = { access_token: string; user: { id: string } };
@@ -92,6 +93,10 @@ export function createApi(auth: () => Auth, send: typeof fetch = fetch) {
     profile: (signal?: AbortSignal) => request<Profile | null>("/api/profile", signal),
     updateProfile: (body: ProfileUpdate, signal?: AbortSignal) => request<Profile>("/api/profile", signal, "PUT", body),
     cart: (signal?: AbortSignal) => request<Cart>("/api/cart", signal),
+    updateCart: (change: CartChange, signal?: AbortSignal) => request<Cart>("/api/cart", signal, "PATCH", change),
+    menu: (id: string, signal?: AbortSignal) =>
+      request<Restaurant>("/api/restaurants/" + encodeURIComponent(id) + "/menu", signal),
+    order: (id: string, signal?: AbortSignal) => request<OrderDetails>("/api/orders/" + encodeURIComponent(id), signal),
     conversations: (signal?: AbortSignal) => request<Conversation[]>("/api/genie/conversations", signal),
     messages: (id: string, after = 0, signal?: AbortSignal) =>
       request<ConversationMessage[]>(thread(id) + "/messages?after=" + after, signal),

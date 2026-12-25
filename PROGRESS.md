@@ -1,3 +1,11 @@
+# Functional frontend integration
+
+Connected the composer and conversation navigation to authenticated Genie JSON responses and stored history. The workspace separates cancellable chat waits from mutation results, keeps a stable request ID for uncertain retries and renders structured recommendations, menu, cart and order data. Cart quantity and removal use the existing Commerce API. Checkout and cancellation use pending actions and explicit approval through Genie controls. The frontend displays the backend total and notes that no separate fee breakdown is provided. Browser token streaming awaits a streaming Genie endpoint.
+
+A headless Chrome journey used live Groq, simulated Supabase Auth, real FastAPI and disposable PostgreSQL. It verified an editable prompt, R001 menu, cart addition and refresh, quantity update, removal, persisted chat restoration, checkout preview, explicit placement, order tracking and explicit cancellation. The isolated database contained one cancelled order for INR 343. A second browser regression with deterministic Groq responses also passed. It covered a duplicate add click, selecting a saved chat after New chat, and both mobile themes. No hosted records were touched. Browser captures are in the ignored .next/verification directory.
+
+TypeScript checks, 48 Vitest tests, both workspace production builds and all 176 Python tests passed. The browser workflow uses the existing backend and requires no new packages or migrations.
+
 # Frontend workspace foundation
 
 Added the responsive Genie shell, Forest and Cream and Midnight and Amber themes, accessible dialogs and drawers, local prompt drafts, and typed authenticated profile, history and cart reads. The API client includes the future Genie submission and action contracts. Sending messages and checkout UI remain deferred. Supabase browser sessions are restored on reload and API requests stay behind same-origin Next.js rewrites.

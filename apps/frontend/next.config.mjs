@@ -14,7 +14,8 @@ export default {
   devIndicators: false,
   async rewrites() {
     const backend = (process.env.API_ORIGIN || "http://127.0.0.1:8000").replace(/\/$/, "");
-    return ["/api/profile", "/api/cart", "/api/genie", "/api/genie/conversations", "/api/genie/conversations/:path*"]
+    return ["/api/profile", "/api/cart", "/api/restaurants/:id/menu", "/api/orders/:id",
+      "/api/genie", "/api/genie/conversations", "/api/genie/conversations/:path*"]
       .map(source => ({ source, destination: backend + source }));
   }
 };

@@ -29,6 +29,9 @@ export type Cart = {
   restaurantId?: string | null; items: CartItem[]; total: number; spendingLimit: number | null;
   warnings: string[]; travelMinutes?: number | null; destination?: Destination | null; etaMinutes: number;
 };
+export type CartChange =
+  | { action: "update"; dishId: string; quantity: number }
+  | { action: "remove"; dishId: string };
 export type OrderPreview = Cart & { confirmationId: string; expiresAt: string };
 export type Order = {
   id: string; status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";

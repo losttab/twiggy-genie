@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApi } from "../apps/frontend/lib/api";
+import { ApiError, createApi } from "../apps/frontend/lib/api";
 import { resolveTheme, themeBoot, themePreference } from "../apps/frontend/lib/theme";
 import { validatePublicKey } from "../apps/frontend/next.config.mjs";
 import { runInNewContext } from "node:vm";
+import { actionError, makeApproval, mergeHistory, recentCursor } from "../apps/frontend/lib/workspace";
 
 const initial = { access_token: "old", user: { id: "owner" } };
 const renewed = { ...initial, access_token: "new" };
@@ -109,5 +110,57 @@ describe("theme initialization", () => {
       matchMedia: () => ({ matches: true }), document: { documentElement: { dataset } },
     });
     expect(dataset).toEqual({ theme: "dark", themePreference: "system" });
+  });
+});
+
+describe("chat and commerce integration", () => {
+  it("keeps history ordered and replaces duplicate positions on refresh", () => {
+    const row = (position: number, content: string) => ({
+      position, content, role: "assistant" as const, response: null,
+    });
+    expect(recentCursor(32)).toBe(14);
+    expect(recentCursor(2)).toBe(0);
+    expect(mergeHistory([row(3, "old"), row(4, "last")], [row(1, "first"), row(3, "fresh")]))
+      .toEqual([row(1, "first"), row(3, "fresh"), row(4, "last")]);
+  });
+
+  it("binds placement to the pending id and total and requires both consents", () => {
+    const deadline = new Date(1000).toISOString();
+    const pending = {
+      action: "confirm_order" as const, pendingId: "pending", confirmationId: "checkout",
+      expiresAt: deadline, approvedTotal: 2200, requiresHighValueAcknowledgement: true,
+      requiresBudgetOverrunConsent: true,
+    };
+    expect(makeApproval(pending, true, false, 0)).toBeNull();
+    expect(makeApproval(pending, false, true, 0)).toBeNull();
+    expect(makeApproval(pending, true, true, 1000)).toBeNull();
+    expect(makeApproval(pending, true, true, 0)).toEqual({
+      action: "confirm_order", pendingId: "pending", approved: true, approvedTotal: 2200,
+      acknowledgeHighValue: true, acceptBudgetOverrun: true,
+    });
+    expect(makeApproval({
+      action: "confirm_cancel", pendingId: "cancel", orderId: "order", expiresAt: deadline,
+      requiresHighValueAcknowledgement: false, requiresBudgetOverrunConsent: false,
+    }, false, false, 0)).toEqual({ action: "confirm_cancel", pendingId: "cancel", approved: true });
+  });
+
+  it("uses fixed commerce routes and keeps idempotent action payloads unchanged", async () => {
+    const auth = { getSession: vi.fn(async () => result(initial)), refreshSession: vi.fn() };
+    const send = vi.fn(async () => json({}));
+    const api = createApi(() => auth, send);
+    await api.updateCart({ action: "update", dishId: "D0001", quantity: 2 });
+    await api.menu("R001");
+    await api.order("order");
+    const prompt = { message: "Preview my order", conversationId: "thread", requestId: "stable" };
+    await api.genie(prompt);
+    await api.genie(prompt);
+    expect(send.mock.calls.map(call => (call as unknown[])[0])).toEqual([
+      "/api/cart", "/api/restaurants/R001/menu", "/api/orders/order", "/api/genie", "/api/genie",
+    ]);
+    expect(send).toHaveBeenNthCalledWith(1, "/api/cart", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ action: "update", dishId: "D0001", quantity: 2 }),
+    }));
+    expect(send.mock.calls[3]).toEqual(send.mock.calls[4]);
+    expect(actionError(new ApiError("STALE_CONFIRMATION", 409, "failed"))).toMatch(/fresh preview/);
   });
 });
