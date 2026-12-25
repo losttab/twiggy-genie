@@ -23,7 +23,7 @@ npm.cmd run dev:api
 npm.cmd run dev:web
 ```
 
-Check http://127.0.0.1:8000/health for HTTP 200 and `{"status":"ok"}`. Health does not require credentials or query PostgreSQL. For local production-mode checks run `npm.cmd run build`, then `npm.cmd start -w apps/backend` and `npm.cmd start -w apps/frontend` in separate terminals. Use PORT to override the API listener and set API_ORIGIN in the Next.js process to match. The frontend proxies only /api/profile. Use the backend origin directly for evaluation and commerce.
+Check http://127.0.0.1:8000/health for HTTP 200 and `{"status":"ok"}`. Health does not require credentials or query PostgreSQL. For local production-mode checks run `npm.cmd run build`, then `npm.cmd start -w apps/backend` and `npm.cmd start -w apps/frontend` in separate terminals. Use PORT to override the API listener and set API_ORIGIN in the Next.js process to match. The frontend proxies profile, cart and Genie routes to API_ORIGIN. Use the backend origin directly for evaluation, MCP and other commerce routes.
 
 ## Express fallback
 
@@ -122,7 +122,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/genie' `
   -Body (@{ message = 'Find vegetarian restaurants in Bengaluru under INR 400' } | ConvertTo-Json)
 ```
 
-The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Authenticated Genie action controls are available through the API. The chat UI remains pending. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
+The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Authenticated Genie action controls are available through the API. The web shell reads account history and cart data. Chat sending and checkout UI remain pending. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
 
 Run `.venv\Scripts\python.exe -m pytest -q tests/test_agent.py` from apps/backend for offline tests. The full disposable suite also checks the authenticated HTTP endpoint through the official MCP client. The regression suite simulates Groq. Separate live measurements with isolated accounts are recorded in PROGRESS.md. Groq receives the verified city, diet, allergens and budget for the current request.
 
@@ -174,3 +174,10 @@ A chat message or model-generated tool call does not approve an action. Render t
 Send a unique UUID requestId with each chat message that may change commerce. Commands such as "Add two D0001 to my cart under INR 800", "Preview my order" and "Cancel order <id>" can add an item, build a preview or prepare cancellation. The cancellation request only prepares the confirmation. Retry the original message with the same requestId after a transport failure.
 
 A clear dish name can resolve against recent validated results. Conditional, indirect or otherwise less certain requests can return actionProposal for review. An exact command without requestId also returns a proposal. Render the proposed fields and submit them to the explicit action API only after the user approves. Placement and cancellation always use the explicit action API, including when a user types "yes" in chat.
+
+
+### Web workspace
+
+Run npm.cmd run dev:api and npm.cmd run dev:web in separate terminals. The home page shows the Genie workspace. Log in to see your profile city, saved conversations and cart. Suggested prompts fill a local draft. New chat clears that draft. Chat submission and checkout controls are deferred.
+
+Appearance defaults to the system setting. Select Light or Dark to save a browser preference. Put only the Supabase project URL and a publishable or legacy anon key in the frontend environment. The Next.js configuration rejects a server key in the public key variable.

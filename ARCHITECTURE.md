@@ -110,3 +110,10 @@ Preview and cancellation preparation record typed pending actions in the assista
 The chat route loads owned history and checks a bounded whole-message grammar against the current request. A validated proposal with a requestId can go straight to the existing atomic action dispatcher only on this deterministic path. The dispatcher rechecks revision, ownership, current commerce rules and the durable replay record. The natural-language path restricts its action types to cart addition, preview and cancellation preparation.
 
 For less certain requests, Groq can return one typed proposal through a local response function. This function is separate from the four read-only MCP tools and cannot run commerce. The agent checks that a proposed dish or order ID came from the current request or validated tool data. The frontend must render the proposed target, quantity and limit for approval. Historical search price ceilings remain discovery preferences. Explicit cart limits stay in the cart and apply through the commerce backend.
+
+
+### Web workspace foundation
+
+The Next.js shell uses semantic theme variables with Tailwind layout utilities. A small document-head script applies local appearance preferences before rendering. Native modal dialogs handle conversation history and mobile drawers.
+
+The Supabase browser singleton manages session restoration and sign-out. Private reads use the current bearer through same-origin Next.js rewrites to FastAPI. The typed client can refresh a rejected token once, checks identity before replay and avoids retries for network failures. The workspace remounts private UI on account changes and aborts pending reads. The profile editor is gated on browser session restoration, while FastAPI remains the authorization boundary. Prepared Genie and commerce contracts are not wired to submission controls in this phase.

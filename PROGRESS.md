@@ -1,3 +1,11 @@
+# Frontend workspace foundation
+
+Added the responsive Genie shell, Forest and Cream and Midnight and Amber themes, accessible dialogs and drawers, local prompt drafts, and typed authenticated profile, history and cart reads. The API client includes the future Genie submission and action contracts. Sending messages and checkout UI remain deferred. Supabase browser sessions are restored on reload and API requests stay behind same-origin Next.js rewrites.
+
+Headless Chrome verified the signed-in workspace at 1440 by 900 and 390 by 844 in both themes against a local fixture. Checks covered system and persisted theme, keyboard dismissal and focus return, saved history, cart, login, session restoration, profile route protection, profile save and logout. Screenshots are in the ignored .next/verification directory. The fixture used no hosted accounts or commerce records.
+
+TypeScript checks, 45 Vitest tests and both workspace production builds passed. The 53 targeted FastAPI auth and profile tests passed. The primary and muted text tokens tested against their theme surfaces reached at least 5.24:1.
+
 # Genie natural-language action routing
 
 Added a deterministic path for clear add, preview and cancellation-preparation commands with request IDs. Less certain commands can yield a typed proposal for explicit review. Final placement and actual cancellation remain exclusive to the authenticated action controls. Both paths reuse the existing durable replay, conversation revision and commerce transaction checks. No new migration is required.
