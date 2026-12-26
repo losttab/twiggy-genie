@@ -7,6 +7,9 @@ from psycopg.types.json import Jsonb
 from .agent import Answer, price_cap
 from .action_intent import entities_from_results
 from .database import transaction
+from .commerce_actions import lock_profile
+from . import cart
+from .food import CommerceError
 
 HISTORY_BYTES = 6000
 
@@ -89,6 +92,46 @@ def save(pool, owner, cid, create, revision, request_id, message, answer):
     return answer
 
 
+def record_food_safety(pool, owner, cid, create, request_id, message, exclusions, diets, *, clear=False):
+    """Take the conversation lock before the profile lock, as action commits do."""
+    with transaction(pool) as db:
+        if create and not clear:
+            db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing", (cid, owner))
+        state = owned(db, owner, cid, lock=True)
+        cached = replay(db, owner, cid, request_id, message)
+        if cached is not None:
+            return cached
+        profile = lock_profile(db, owner)
+        old = db.execute("select food_exclusions,food_diets from conversations where id=%s and user_id=%s",
+                         (cid, owner)).fetchone()
+        tags = [] if clear else sorted(set(old["food_exclusions"]) | exclusions)
+        rules = [] if clear else sorted(set(old["food_diets"]) | diets)
+        if tags != old["food_exclusions"] or rules != old["food_diets"]:
+            db.execute("update conversations set food_exclusions=%s,food_diets=%s where id=%s and user_id=%s",
+                       (tags, rules, cid, owner))
+            # Advance the existing confirmation epoch without changing any profile preferences.
+            db.execute("update profiles set revision=revision+1 where user_id=%s", (owner,))
+        reply = None
+        if clear:
+            reply = "Cleared this chat's food restrictions. Saved profile and other chat restrictions still apply."
+        elif "unrecognized_allergy" in tags:
+            reply = ("I couldn't identify an allergy in that message. Shopping is blocked until you clear "
+                     "this chat's food restrictions and restate the allergy using a supported ingredient.")
+        else:
+            try:
+                cart.quote(db, profile, cart.active_cart(db, owner))
+            except CommerceError as error:
+                if error.code in {"DIET_CONFLICT", "ALLERGEN_CONFLICT"}:
+                    reply = "An item already in your cart conflicts with your food restrictions. Remove it or clear the cart before checkout."
+                elif error.code == "UNKNOWN_ALLERGEN":
+                    reply = "Checkout is blocked by an unrecognized allergy. Review your saved profile and chat restrictions."
+        if reply:
+            result = Answer(reply=reply, toolsUsed=[], conversationId=cid)
+            append_turn(db, owner, cid, state["revision"], request_id, message, result)
+            return result
+    return None
+
+
 def append_turn(db, owner, cid, revision, request_id, message, answer):
     payload = answer.model_dump(mode="json")
     entities = list(entities_from_results(payload["results"]))
@@ -129,6 +172,8 @@ def messages(pool, owner, cid, after):
 
 def delete(pool, owner, cid):
     with transaction(pool) as db:
-        if not db.execute("delete from conversations where user_id=%s and id=%s returning id",
+        owned(db, owner, cid, lock=True)
+        if not db.execute("""delete from conversations where user_id=%s and id=%s
+                              and cardinality(food_exclusions)=0 and cardinality(food_diets)=0 returning id""",
                           (owner, cid)).fetchone():
-            raise ConversationError("CONVERSATION_NOT_FOUND", 404)
+            raise ConversationError("CLEAR_FOOD_RESTRICTIONS_FIRST", 409)

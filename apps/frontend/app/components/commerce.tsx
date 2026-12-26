@@ -93,7 +93,9 @@ export function Results({ results, add, menu, track, disabled }: {
 }
 
 export function Proposal({ proposal, apply, disabled }: { proposal: ActionProposal; apply: () => void; disabled: boolean }) {
-  const label = proposal.action === "add_to_cart" ? `Add ${proposal.quantity ?? 1} × ${proposal.dishId}` :
+  const label = proposal.action === "add_to_cart" || proposal.action === "add_and_preview"
+    ? `Add ${proposal.quantity ?? 1} × ${proposal.dishId}${proposal.action === "add_and_preview" ? " and preview checkout" : ""}`
+    : proposal.action === "set_quantity" ? `Set ${proposal.dishId} quantity to ${proposal.quantity}` :
     proposal.action === "prepare_cancel" ? `Prepare cancellation for order ${proposal.orderId}` : "Preview checkout";
   return <Card className="commerce-card">
     <h3 className="font-semibold">Suggested action</h3><p>{label}</p>

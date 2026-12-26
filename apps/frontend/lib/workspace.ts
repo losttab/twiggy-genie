@@ -38,6 +38,9 @@ export function actionError(error: unknown) {
   if (refreshPreview.has(error.code)) return "This confirmation is no longer valid. Review a fresh preview before confirming.";
   const messages: Record<string, string> = {
     CONVERSATION_CHANGED: "This conversation changed. Review its latest messages before trying again.",
+    CART_CHANGED: "The cart changed. Review the current cart before changing the quantity.",
+    AGENT_RATE_LIMITED: "Genie is receiving too many requests. Wait a moment before trying again.",
+    AGENT_PROVIDER_REJECTED: "Genie could not complete that request with the provider.",
     DIET_CONFLICT: "An item conflicts with your dietary preferences.",
     ALLERGEN_CONFLICT: "An item conflicts with your allergen preferences.",
     SPENDING_LIMIT: "The cart exceeds its spending limit.",

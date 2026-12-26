@@ -1,3 +1,25 @@
+# M7.3 shared-cart safety and delegated checkout
+
+The deterministic dairy reproduction now blocks unsafe cart additions and previews. Migration 004 adds conversation food exclusions and diets. FastAPI and Express resolve the same effective scope from the owner's conversations and saved profile. MCP inherits enforcement through FastAPI. Scope changes advance the profile revision under lock, invalidating older confirmations. Restrictions survive cart reuse and chat switches until explicitly cleared in the originating chat. No saved dietary preferences are changed.
+
+Explicit delegated requests can select one verified available item for an empty cart. Selection ranks by ETA, price and dish ID. The transaction rechecks the actual payable total and delivery estimate before saving a preview. Named items and venues are checked against verified results. Alternatives are presented for review and never silently substituted. Placement and cancellation still require explicit approval.
+
+Final verification passed 185 Python regressions on disposable PostgreSQL, including Express parity, cross-path and cross-account isolation, stale confirmations, concurrent acknowledgement and constraint changes, delegation, and catalog injection fixtures. The deterministic evaluator smoke, six scorer tests, 49 Vitest tests, TypeScript checks and both production builds also passed. The earlier Express parity failure was resolved by reading the shared scope directly from the locked profile row.
+
+The bounded live M7.3 pilot is recorded in [the scorecard](evals/baselines/316d617-m7-3-pilot.md). Delegated checkout passed. A subsequent parser check found that a negated allergy clause could suppress an independent positive declaration. Negation now stays within its clause. Conflicting positive statements remain restrictive, and only the existing explicit clear command removes chat restrictions.
+
+Phrase recognition remains bounded, and older chats are not backfilled. No hosted migration or additional paid live run was performed for the parser patch. The original intents, evaluator scoring and historical baselines are unchanged.
+
+# M7.1 and M7.2 agent reliability
+
+M6 raw traces showed that ordering prompts could stop after discovery, ambiguous quantity edits initiated unrelated restaurant searches, and an allergen refusal could include unverified alternatives. ID 1 requested spicy food but the search used minSpice 1. ID 6 repeated a search, then ended at the provider rate limit. Across 25 cases 40 attempts returned 429. ID 15 ended on provider HTTP 400 with no executed tool. Its exact rejection reason was not logged. ID 21 had validated search data before the final completion stopped at its length limit. The named restaurant in ID 6 is absent and the requested paneer and chicken biryani cases in IDs 5 and 15 have no matching open venue in their respective cities. The evaluator cannot automatically credit an appropriate refusal or clarification, and a missing preview contributes failed order-level assertions even when discovery succeeded.
+
+Implemented verified read projection, read deduplication, provider error classification and grounded fallback. Genie supports a bounded atomic add-and-preview action, review-only proposals for broader requests and locked single-item quantity changes. Current profile restrictions and commerce checks still apply. No live provider measurement was made and the historical M6 artifacts were preserved.
+
+Final verification passed 182 Python regressions on disposable PostgreSQL, six evaluator scoring tests, the deterministic evaluator smoke, 48 Vitest tests, workspace type checks and both production builds. An earlier parallel run hit the HTTP fixture timeout. The final run passed after the ordering test timeout was aligned with the Genie deadline.
+
+Recommended live follow-up covers a constrained ordering request with an available dish, a missing named venue, an allergy conflict with a real alternative, an unbound quantity follow-up, a single-item cart quantity edit and high-value checkout with explicit consent. Keep transient provider failures separate from task failures and compare actual provider calls, tokens and tool executions.
+
 # Phase A M6 baseline
 
 Added an isolated runner for all 40 original intents, deterministic scoring, external MCP probes, structured telemetry and reproducible reports. The source dataset and production agent behavior remain unchanged.

@@ -18,7 +18,7 @@ def initialize(url):
         db.execute("""create role anon; create role authenticated; create schema auth;
                       create table auth.users(id uuid primary key);
                       create function auth.uid() returns uuid language sql as $$select null::uuid$$""")
-        for migration in ("001_phase2.sql", "002_commerce.sql", "003_conversations.sql"):
+        for migration in ("001_phase2.sql", "002_commerce.sql", "003_conversations.sql", "004_conversation_food_safety.sql"):
             db.execute((ROOT / "database/migrations" / migration).read_text(encoding="utf8"))
         for table in ("restaurants", "dishes"):
             rows = (ROOT / "data/twiggy_genie_v1" / (table + ".json")).read_text(encoding="utf8")

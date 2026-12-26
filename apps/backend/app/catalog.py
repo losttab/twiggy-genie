@@ -1,6 +1,7 @@
 from collections import defaultdict
 from math import asin, ceil, cos, radians, sin, sqrt
 
+from .conversation_food import effective
 from .food import CommerceError, conflict, normalize
 from .schemas.commerce import Filters
 
@@ -30,7 +31,8 @@ def travel(restaurant: dict, profile: dict) -> dict:
 def search(conn, profile: dict, filters: Filters, menu_id: str | None = None) -> list[dict]:
     f = filters
     extra = f.allergens.split(",") if isinstance(f.allergens, str) else f.allergens
-    excluded = normalize(profile["allergens"]) | normalize(extra)
+    diet, excluded = effective(conn, profile)
+    excluded |= normalize(extra)
     restaurants = conn.execute(
         """select id,name,city,cuisine,lat,lng,is_open,rating::float8,price_band,open_hours
            from restaurants where ((%s::text is null and lower(city)=lower(%s)) or id=%s)
@@ -56,7 +58,7 @@ def search(conn, profile: dict, filters: Filters, menu_id: str | None = None) ->
         trip = travel(restaurant, profile)
         items = []
         for dish in dishes[restaurant["id"]]:
-            if conflict(dish, profile["diet"], excluded) or (f.diet and conflict(dish, f.diet, excluded)):
+            if conflict(dish, diet, excluded) or (f.diet and conflict(dish, f.diet, excluded)):
                 continue
             eta = dish["prep_minutes"] + trip["travelMinutes"]
             if eta <= f.maxEta:

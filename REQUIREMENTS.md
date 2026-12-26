@@ -15,3 +15,6 @@ The original Express Phase 3 implements M1, M2, the M3 token endpoint and determ
 6. Run at least 25 sample intents end to end with reproducible inputs. Report IDs, success, constraint violations, average tool calls, latency and cost in README. Record failures honestly. Supplement with adversarial tests.
  
 Submission eventually requires a public GitHub repository created after unlock and working hosted services. No publication in this phase.
+
+
+M7 adds atomic add-and-preview and a bounded single-cart-item quantity edit. Broader ordering requires a grounded proposal. M7.3 binds declared chat food safeguards to the shared cart and supports bounded delegated selection with explicit approval. The bounded M7.3 live pilot is recorded separately. General swaps and live remeasurement after the parser patch remain pending.

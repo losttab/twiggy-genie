@@ -6,14 +6,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import conversations
+from .. import cart, conversations
 from ..agent import Answer, redact_secrets
 from ..auth import CurrentUser
 from ..database import transaction
 from ..food import CommerceError
 from ..commerce_actions import add, preview, place, cancel, lock_profile
 from ..orders import lifecycle
-from ..schemas.commerce import Add, DishId, Limit, Quantity
+from ..schemas.commerce import Add, DishId, Limit, Quantity, Update
 from ..schemas.mcp import Cart, Order, OrderDetails, OrderPreview, PendingAction
 
 router = APIRouter(prefix="/api/genie/conversations")
@@ -26,7 +26,7 @@ class Control(BaseModel):
 
 
 class AddControl(Control):
-    action: Literal["add_to_cart"]
+    action: Literal["add_to_cart", "add_and_preview"]
     dishId: DishId
     quantity: Annotated[Quantity, Field(strict=True)] = 1
     spendingLimit: Annotated[Limit, Field(strict=True)] | None = None
@@ -35,6 +35,12 @@ class AddControl(Control):
 class PreviewControl(Control):
     action: Literal["preview_order"]
     spendingLimit: Annotated[Limit, Field(strict=True)] | None = None
+
+
+class QuantityControl(Control):
+    action: Literal["set_quantity"]
+    dishId: DishId
+    quantity: Annotated[Quantity, Field(strict=True)]
 
 
 class CancelControl(Control):
@@ -51,9 +57,10 @@ class Approval(Control):
     acceptBudgetOverrun: Annotated[bool, Field(strict=True)] = False
 
 
-ActionControl = Annotated[AddControl | PreviewControl | CancelControl | Approval,
+ActionControl = Annotated[AddControl | QuantityControl | PreviewControl | CancelControl | Approval,
                           Field(discriminator="action")]
-CONTROLS = {"add_to_cart": AddControl, "preview_order": PreviewControl, "prepare_cancel": CancelControl}
+CONTROLS = {"add_to_cart": AddControl, "add_and_preview": AddControl, "set_quantity": QuantityControl,
+            "preview_order": PreviewControl, "prepare_cancel": CancelControl}
 
 
 def approved_pending(db, owner, cid, control):
@@ -76,17 +83,35 @@ def approved_pending(db, owner, cid, control):
     return pending
 
 
-def execute(db, owner, cid, control):
+def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
     pending = None
-    if isinstance(control, AddControl):
+    if isinstance(control, (AddControl, QuantityControl)) and control.action != "add_and_preview":
         profile = lock_profile(db, owner)
-        change = Add(action="add", dishId=control.dishId, quantity=control.quantity,
-                     **({"spendingLimit": control.spendingLimit} if control.spendingLimit else {}))
+        if isinstance(control, QuantityControl):
+            current = cart.active_cart(db, owner)
+            # A contextual quantity edit applies only while the verified target is the sole item.
+            if not current or db.execute(
+                """select i.dish_id from cart_items i join carts c on c.id=i.cart_id
+                   where c.id=%s and c.user_id=%s""", (current["id"], owner)
+            ).fetchall() != [{"dish_id": control.dishId}]:
+                raise CommerceError("CART_CHANGED", 409)
+            change = Update(action="update", dishId=control.dishId, quantity=control.quantity)
+        else:
+            change = Add(action="add", dishId=control.dishId, quantity=control.quantity,
+                         **({"spendingLimit": control.spendingLimit} if control.spendingLimit else {}))
         data = Cart.model_validate(add(db, profile, change))
-        tool, reply = "add_to_cart", "Item added to your cart."
-    elif isinstance(control, PreviewControl):
+        tool, reply = ("set_quantity", "Cart quantity updated.") if isinstance(control, QuantityControl) else (
+            "add_to_cart", "Item added to your cart.")
+    elif isinstance(control, (AddControl, PreviewControl)):
         profile = lock_profile(db, owner)
+        if delegated and cart.active_cart(db, owner):
+            raise CommerceError("CART_CHANGED", 409)
+        if isinstance(control, AddControl):
+            add(db, profile, Add(action="add", dishId=control.dishId, quantity=control.quantity,
+                                 **({"spendingLimit": control.spendingLimit} if control.spendingLimit else {})))
         data = OrderPreview.model_validate(preview(db, profile, control.spendingLimit))
+        if max_eta is not None and data.etaMinutes > max_eta:
+            raise CommerceError("DELIVERY_LIMIT", 409)
         pending = PendingAction(
             pendingId=control.requestId, action="confirm_order", confirmationId=data.confirmationId,
             expiresAt=data.expiresAt, approvedTotal=data.total,
@@ -116,11 +141,13 @@ def execute(db, owner, cid, control):
                 db, profile, str(target.confirmationId), control.acceptBudgetOverrun,
                 control.approvedTotal if control.acknowledgeHighValue else None))
             tool, reply = "place_order", "Order placed."
-    return Answer(reply=reply, toolsUsed=[tool], results=[data], conversationId=cid,
+    tools = ["add_to_cart", tool] if control.action == "add_and_preview" else [tool]
+    return Answer(reply=reply, toolsUsed=tools, results=[data], conversationId=cid,
                   pendingAction=pending)
 
 
-def commit_action(pool, owner, cid, control, message, authorization, *, create=False):
+def commit_action(pool, owner, cid, control, message, authorization, *, create=False,
+                  delegated=False, max_eta=None, discovery_tools=()):
     with transaction(pool) as db:
         if create:
             db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing",
@@ -131,7 +158,12 @@ def commit_action(pool, owner, cid, control, message, authorization, *, create=F
             return cached
         if state["revision"] != control.expectedRevision:
             raise conversations.ConversationError("CONVERSATION_CHANGED", 409)
-        answer = execute(db, owner, cid, control)
+        answer = execute(db, owner, cid, control, delegated=delegated, max_eta=max_eta)
+        if delegated:
+            dish_id = answer.results[0].items[0].dishId
+            answer.reply = (f"I selected dish {dish_id} from the verified matches. "
+                            "Review the item, payable total and delivery estimate before approving.")
+            answer.toolsUsed = [*discovery_tools, *answer.toolsUsed]
         # Display fields can originate in the untrusted catalog.
         for result in answer.results:
             for item in getattr(result, "items", []):

@@ -132,3 +132,23 @@ Checkout and cancellation use the pending action from the latest saved turn. The
 ### M6 measurement
 
 The evals runner starts a disposable PostgreSQL cluster and reuses the loopback Uvicorn test fixture. Each original intent receives a fresh evaluation bearer and conversation. The live path calls Groq without a provider fixture. Scoped traces capture model usage and MCP calls without adding a production telemetry endpoint. The official MCP client independently verifies discovery and cart access, and owner-scoped database reads check persisted outcomes. Fixture and live reports use distinct mode labels.
+
+
+### M7 hybrid ordering and provider resilience
+
+The agent has a read-only MCP loop. The route recognizes bounded whole-message ordering and quantity commands. An exact dish order can add and preview atomically using the existing revision and request-ID checks. A broader ordering request can produce an add-and-preview proposal only for a dish grounded in fresh results. The user reviews it before the action endpoint can write. Both paths use the existing cart, quote and confirmation code. The frontend shows the combined action separately from final placement. Neither route places or cancels an order without explicit approval.
+
+A bare contextual quantity change needs a single verified candidate in conversation history and a matching sole item in the owned active cart under lock. An ambiguous reference asks for clarification. Recognized turn-specific price, diet, allergen, spice and ETA constraints narrow structured discovery results. Extra food or delivery qualifiers can prevent model-originated write proposals. Saved profile restrictions and explicit cart caps remain the checkout authority. Ad hoc restrictions do not persist as a new checkout policy.
+
+The MCP loop caches identical reads within a turn. Structured results survive a provider failure or truncated final completion if a read succeeded earlier. Safety-sensitive catalog answers use verified records, and unsupported textual alternatives are withheld. Two transient retries are shared across the turn. Retry-After is honored within the deadline, with jitter on fallback delays. Permanent provider HTTP 400 is classified separately and is not retried. No provider retry can run a commerce mutation.
+
+
+### M7.3 shared-cart constraints and delegation
+
+Migration 004 stores explicitly declared food exclusions and diets on their originating conversations. The cart is account-wide, so the effective scope is the union of exclusions across the owner's chats and saved profile, and the strictest applicable diet. The same PostgreSQL resolver feeds FastAPI discovery and quote validation and Express commerce. MCP calls those existing FastAPI services. Temporary delivery, spice and search preferences remain distinct from durable food safety.
+
+A declaration or explicit removal locks the owned conversation and then the profile. A changed declaration advances the profile revision without modifying profile preferences. Preview snapshots already bind that revision. Under the same profile lock, acknowledgement and placement recheck revision, cart version, current constraints and the authoritative quote. Existing unsafe carts cannot be previewed, and clearing the cart does not silently drop the constraints. Concurrent checkout and restriction changes serialize by profile lock. A checkout that commits first cannot be undone by a later declaration.
+
+The exact command clear this chat's food restrictions, with a request ID in that chat, explicitly removes only that chat's restrictions. Other chats and saved preferences remain in force. Deleting a chat with restrictions requires clearing them first. This prevents a new chat, deleted transcript, cart reuse, or API transport from implicitly weakening safety. Recognition is deliberately bounded. Unsupported explicit allergies put a hold on shopping. Legacy chat history is not backfilled.
+
+Bounded delegated commands can choose one available item from validated catalog results. Genie ranks by estimated delivery, price and stable dish ID. The guarded transaction requires an empty cart, computes the actual quote, applies the spending cap and rechecks the delivery ceiling before committing the add and preview together. The pending confirmation and conversation turn remain in that transaction. Explicit or implicit writes outside this bounded delegation stay under the existing action rules. An unavailable exact dish or venue yields a limitation and any verified alternatives, without substituting or creating a preview.

@@ -41,7 +41,7 @@ For compiled Express use `npm.cmd run start:express -w apps/backend` after build
 
 For Supabase pooler hosts save the [Supabase public CA](https://supabase.com/docs/guides/platform/ssl-enforcement) as `secrets/supabase-ca.pem` under the repository root (ignored). Alternatively set PGSSLROOTCERT to an absolute CA path in the root .env.local. An explicit sslrootcert URI setting takes precedence. Remote PostgreSQL always uses verify-full. Keep the certificate current and provision it separately on other machines.
 
-Run `npm.cmd test`, `npm.cmd run typecheck` and `npm.cmd run build` from the root. For the full Python suite, set TWIGGY_PG_BIN to the directory containing initdb and pg_ctl. Run as a regular user with the extracted catalog and workspace dependencies. The runner creates a disposable loopback cluster, applies the two existing migrations, loads the catalog and shuts it down. It overrides hosted configuration. Plain pytest skips the integration checks without the isolated runner.
+Run `npm.cmd test`, `npm.cmd run typecheck` and `npm.cmd run build` from the root. For the full Python suite, set TWIGGY_PG_BIN to the directory containing initdb and pg_ctl. Run as a regular user with the extracted catalog and workspace dependencies. The runner creates a disposable loopback cluster, applies migrations 001 through 004, loads the catalog and shuts it down. It overrides hosted configuration. Plain pytest skips the integration checks without the isolated runner.
 
 ```powershell
 Push-Location apps/backend
@@ -210,3 +210,21 @@ The [runner](evals/README.md) supports all 40 original IDs. The live baseline me
 | Estimated monetary cost | Unavailable |
 
 Cost is unreported. The applicable account rate was not verified, and Groq's [model card](https://console.groq.com/docs/model/openai/gpt-oss-120b) and [supported-model table](https://console.groq.com/docs/models) listed different rates. Review cases do not count as passes. Zero observed structured violations does not establish that every natural-language recommendation was safe. The remaining 15 IDs were not included in the live baseline.
+
+
+### Genie ordering and recovery
+
+A clear command such as "Order D0001 under INR 500" with a request ID can add that dish and return a checkout preview. Broader requests can return a reviewable add-and-preview proposal after a catalog lookup. "Make it two" asks which item unless the conversation refers to one verified dish that still matches the sole active cart item. Placement and cancellation continue through explicit controls only.
+
+The agent reuses identical tool reads and can show already verified results if a later model completion fails. See [progress](PROGRESS.md) for the M6 evidence behind these changes and suggested post-change live checks.
+
+
+### Shared food restrictions and delegated checkout
+
+An explicit chat restriction such as "no dairy" applies to your shared cart even when you switch chats or use the API. It does not change your saved profile. A negated allergy statement does not clear a restriction or suppress a separate positive declaration. To remove only that chat's restrictions, send "clear this chat's food restrictions" in the originating conversation with a request ID. Existing unsafe items must be removed or the cart cleared before checkout.
+
+A bounded request such as "Order something spicy under INR 300 within 30 minutes" lets Genie choose one matching dish for an empty cart and prepare a preview. It never places the order. If you name a specific unavailable dish or restaurant, Genie reports the limitation and leaves alternatives for you to choose.
+
+Migration 004 is required for both backends. For an authorized local schema already at 002, apply 003 with database/run.mjs conversations and then 004 with database/run.mjs conversation-safety. The disposable test runner already applies 001 through 004. No hosted migration was applied in this phase.
+
+The [M7.3 pilot scorecard](evals/baselines/316d617-m7-3-pilot.md) separates automated outcomes, manual review and catalog or provider limitations.

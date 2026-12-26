@@ -20,7 +20,10 @@ def test_restricted_role(pool):
             create role commerce_trial nologin nobypassrls;
             grant usage on schema public to commerce_trial;
             grant select on profiles,restaurants,dishes,carts,cart_items,orders,order_items,
-                order_confirmations to commerce_trial;
+                order_confirmations,conversations to commerce_trial;
+            grant execute on function public.effective_conversation_food(uuid,text,text[]) to commerce_trial;
+            create policy trial_food_scope on conversations for select to commerce_trial
+                using (user_id=current_setting('twiggy.owner',true)::uuid);
             grant insert on carts,cart_items,orders,order_items,order_confirmations to commerce_trial;
             grant delete on cart_items to commerce_trial;
             grant update(version,active,spending_limit) on carts to commerce_trial;

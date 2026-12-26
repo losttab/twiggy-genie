@@ -43,7 +43,8 @@ export type OrderDetails = Order & {
 export type CommerceResult = { restaurants: Restaurant[] } | Restaurant | Cart | OrderPreview | Order | OrderDetails;
 
 export type ActionProposal =
-  | { action: "add_to_cart"; dishId: string; quantity?: number; spendingLimit?: number | null }
+  | { action: "add_to_cart" | "add_and_preview"; dishId: string; quantity?: number; spendingLimit?: number | null }
+  | { action: "set_quantity"; dishId: string; quantity: number }
   | { action: "preview_order"; spendingLimit?: number | null }
   | { action: "prepare_cancel"; orderId: string };
 

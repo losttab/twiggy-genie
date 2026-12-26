@@ -52,7 +52,11 @@ export function commerce(user: string, db: Transaction = transaction) {
       // One stable lock serializes even the first cart creation and concurrent profile edits.
       const [p] = await q<Profile>("select * from profiles where user_id=$1 for update", [user]);
       requireThat(p, "PROFILE_REQUIRED");
-      return run(q, p);
+      const [scope] = await q<Pick<Profile, "diet" | "allergens">>(
+        "select scope.* from profiles p cross join lateral public.effective_conversation_food(p.user_id,p.diet,p.allergens) scope where p.user_id=$1",
+        [user],
+      );
+      return run(q, { ...p, ...scope });
     });
   }
   function withCart<T>(run: (q: Query, p: Profile, cart?: Cart) => Promise<T>) {

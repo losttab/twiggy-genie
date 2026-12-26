@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from .schemas.commerce import DishId, Limit, Quantity
+from .conversation_food import TERMS
 
 
 class Proposal(BaseModel):
@@ -20,6 +21,16 @@ class AddProposal(Proposal):
     spendingLimit: Annotated[Limit, Field(strict=True)] | None = None
 
 
+class OrderProposal(AddProposal):
+    action: Literal["add_and_preview"]
+
+
+class QuantityProposal(Proposal):
+    action: Literal["set_quantity"]
+    dishId: DishId
+    quantity: Annotated[Quantity, Field(strict=True)]
+
+
 class PreviewProposal(Proposal):
     action: Literal["preview_order"]
     spendingLimit: Annotated[Limit, Field(strict=True)] | None = None
@@ -30,15 +41,17 @@ class CancelProposal(Proposal):
     orderId: UUID
 
 
-ActionProposal = Annotated[AddProposal | PreviewProposal | CancelProposal, Field(discriminator="action")]
+ActionProposal = Annotated[AddProposal | OrderProposal | QuantityProposal | PreviewProposal | CancelProposal,
+                           Field(discriminator="action")]
 
 LEAD = r"(?:(?:please|(?:can|could|would) you) )?"
-CEILING = r"(?:under|below|less than|up to|at most|no more than) (?:\u20b9|inr ?|rs\.? ?)\d[\d,]*(?:\.\d+)?"
+CEILING = r"(?:under|below|less than|up to|at most|no more than) (?:(?:\u20b9|inr ?|rs\.? ?)\d[\d,]*(?:\.\d+)?|\d[\d,]*)"
 
 
 def intent_kind(message: str):
     text = message.casefold()
     for pattern, schema in (
+        (r"order\s+(?!status\b|tracking\b|history\b)", OrderProposal),
         (r"add\b", AddProposal),
         (r"(?:preview|show me (?:the |my )?(?:checkout|order preview))\b", PreviewProposal),
         (r"(?:cancel|prepare to cancel)\b", CancelProposal),
@@ -46,6 +59,51 @@ def intent_kind(message: str):
         if re.match(LEAD + pattern, text):
             return schema
     return None
+
+
+def delegated_order(message: str) -> bool:
+    """Explicit permission to choose one item. Broader language stays review-only."""
+    match = re.fullmatch(LEAD + r"order (?:something|anything|a meal|a dish|one dish)\b(.*)", message.casefold())
+    if not match:
+        return False
+    tail = re.sub(r"\b(?:that arrives )?(?:within|under|up to|in)\s+\d{1,4}\s*(?:minutes?|mins?)\b", "", match[1])
+    tail = re.sub(CEILING, "", tail)
+    terms = "|".join(re.escape(tag.replace("_", " ")) for tag in sorted(TERMS, key=len, reverse=True))
+    tail = re.sub(rf"\b(?:no|without|avoid)\s+(?:{terms})\b", "", tail)
+    tail = re.sub(r"\b(?:(?:i am|i'm|only)\s+)?(?:vegetarian|jain|eggetarian)\b|\bspicy\b", "", tail)
+    return not tail.strip(" ,.!?")
+
+
+def delivery_limit(message):
+    match = re.search(r"(?i)\b(?:within|under|up to|in)\s+(\d{1,4})\s*(?:minutes?|mins?)\b", message)
+    return int(match[1]) if match else None
+
+
+def exact_dish_query(message):
+    match = re.fullmatch(LEAD + r"order (?:\d+\s+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+)?"
+                         r"([a-z][a-z -]*?)(?:\s+(?:for|from|under|within|with|without)\b.+)?[.!?]*",
+                         message.casefold())
+    if not match or match[1].strip() in {"a meal", "a dish", "one dish"}:
+        return None
+    query = match[1].strip().removeprefix("a ").removeprefix("an ")
+    return query if query.split()[0] not in {"from", "something", "anything", "it", "that", "my"} else None
+
+
+def matches_dish(query, name):
+    def words(value):
+        return [token.removesuffix("s") for token in re.findall(r"\w+", value.casefold())]
+
+    return words(query) in (words(name), words(name.split(" (", 1)[0]))
+
+
+def quantity_edit(message):
+    words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    match = re.fullmatch(LEAD + r"(?:make it|set (?:the )?quantity to) ([a-z]+|[0-9]{1,3})[.!?]*",
+                         message.casefold())
+    if not match:
+        return None
+    value = match[1]
+    return int(value) if value.isdecimal() else words.index(value) + 1 if value in words else 0
 
 
 def entities_from_results(results):
@@ -86,7 +144,7 @@ def exact_action(message, history, price_cap):
         if cap is None or cap < 1:
             return None
         text = text[:ceiling.start()]
-    if re.fullmatch(LEAD + r"(?:preview (?:my |the )?(?:order|checkout)|show me (?:the |my )?order preview)", text):
+    if re.fullmatch(LEAD + r"(?:preview (?:my |the )?(?:order|checkout)|show me (?:the |my )?order preview|order my cart)", text):
         return PreviewProposal(action="preview_order", spendingLimit=cap)
 
     cancel = re.fullmatch(LEAD + r"(?:prepare to )?cancel (?:my |the )?order(?: ([0-9a-f-]{36}))?", text)
@@ -101,6 +159,8 @@ def exact_action(message, history, price_cap):
                 return None
 
     match = re.fullmatch(LEAD + r"add (.+?)(?: to (?:my |the )?cart)", text)
+    order = re.fullmatch(LEAD + r"order (.+)", text)
+    match = match or order
     if not match:
         return None
     reference = match[1]
@@ -118,6 +178,8 @@ def exact_action(message, history, price_cap):
         dish = reference.upper()
     else:
         pronoun = reference in {"it", "that", "that dish"}
+        if order and pronoun:
+            return None  # "Order it" could refer to an existing cart item.
         ids = {entry["id"] for entry in recent_entities(history)
                if re.fullmatch(r"D[0-9]{4}", entry["id"]) and
                ((pronoun and entry.get("complete")) or
@@ -125,4 +187,6 @@ def exact_action(message, history, price_cap):
         if len(ids) != 1:
             return None
         dish = next(iter(ids))
+    if order:
+        return OrderProposal(action="add_and_preview", dishId=dish, quantity=quantity, spendingLimit=cap)
     return AddProposal(action="add_to_cart", dishId=dish, quantity=quantity, spendingLimit=cap)

@@ -1,5 +1,6 @@
 from .catalog import travel
-from .food import CommerceError, conflict, normalize
+from .conversation_food import effective
+from .food import CommerceError, conflict
 from .schemas.commerce import Add, Clear, Remove, Replace, Update
 
 
@@ -85,10 +86,10 @@ def quote(conn, profile, cart):
     if profile["city"].strip().lower() != restaurant["city"].lower():
         raise CommerceError("OUTSIDE_CITY")
 
-    excluded = normalize(profile["allergens"])
+    diet, excluded = effective(conn, profile)
     items = []
     for dish in rows:
-        error = conflict(dish, profile["diet"], excluded)
+        error = conflict(dish, diet, excluded)
         if error:
             raise CommerceError(error)
         if dish["quantity"] > 100:

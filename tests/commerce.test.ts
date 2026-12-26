@@ -21,7 +21,7 @@ beforeAll(async () => {
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$select null::uuid$$;
     insert into auth.users values ('${a}'),('${b}');`);
-  for (const name of ["001_phase2", "002_commerce"]) {
+  for (const name of ["001_phase2", "002_commerce", "003_conversations", "004_conversation_food_safety"]) {
     await db.exec(readFileSync("database/migrations/" + name + ".sql", "utf8"));
   }
   await seed(async (sql: string, args: string[]) => (await db.query(sql, args)).rows);
@@ -29,6 +29,17 @@ beforeAll(async () => {
     select id,'Bengaluru','veg','{}',500 from auth.users`);
 }, 60000);
 afterAll(() => db.close());
+
+test("Express cart enforces a restriction from an owned Genie conversation", async () => {
+  const cid = crypto.randomUUID();
+  await db.query("insert into conversations(id,user_id,food_exclusions) values ($1,$2,array['dairy'])", [cid, a]);
+  try {
+    await expect(add("D0154")).rejects.toThrow("ALLERGEN_CONFLICT");
+  } finally {
+    await db.query("delete from conversations where id=$1", [cid]);
+  }
+});
+
 beforeEach(async () => {
   await api.mutateCart({ action: "clear" });
   await db.exec(`update profiles set diet='veg',allergens='{}',budget=500,lat=null,lng=null;

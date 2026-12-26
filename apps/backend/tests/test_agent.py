@@ -171,7 +171,9 @@ def test_provider_retry_only_repeats_completion(ask, groq_stub, monkeypatch):
 @pytest.mark.parametrize("status", [400, 429])
 def test_no_retry_on_permanent_or_over_deadline(ask, groq_stub, status):
     groq_stub[1].append(httpx.Response(status, headers={"Retry-After": "90"}))
-    assert ask(message="show menu").status_code == 503
+    response = ask(message="show menu")
+    assert response.status_code == (502 if status == 400 else 503)
+    assert response.json()["code"] == ("AGENT_PROVIDER_REJECTED" if status == 400 else "AGENT_RATE_LIMITED")
     assert len(groq_stub[0]) == 1
 
 
@@ -207,3 +209,40 @@ def test_current_profile_precedes_history_and_ambiguity(ask, groq_stub, monkeypa
     assert '"diet": "jain"' in requests[0]["messages"][1]["content"]
     assert "Current profile safety rules take precedence" in requests[0]["messages"][2]["content"]
     assert "Ask if a reference is ambiguous" in requests[0]["messages"][2]["content"]
+
+
+def test_turn_reuses_duplicate_mcp_read_and_recovers_truncated_reply(ask, groq_stub, monkeypatch):
+    read = AsyncMock(return_value=SimpleNamespace(isError=False, structuredContent={"restaurants": []}))
+    monkeypatch.setattr(agent.ClientSession, "call_tool", read)
+    search = [("search_restaurants", {"filters": {}})]
+    groq_stub[1].extend([search, search, httpx.Response(200, json={
+        "id": "truncated", "model": "test", "object": "chat.completion", "created": 1,
+        "choices": [{"index": 0, "finish_reason": "length",
+                     "message": {"role": "assistant", "content": "incomplete"}}],
+    })])
+    response = ask(message="Find lunch")
+    read.assert_awaited_once()
+    assert response.status_code == 200
+    assert response.json()["toolsUsed"] == ["search_restaurants"]
+    assert "no matching options" in response.json()["reply"]
+
+
+def test_allergy_alternative_without_tool_is_not_presented(ask, groq_stub, monkeypatch):
+    profile = Profile(address=None, city="Bengaluru", diet="veg", allergens=["egg"], budget=500,
+                      lat=None, lng=None)
+    monkeypatch.setitem(app.dependency_overrides, get_profile, lambda: profile)
+    groq_stub[1].append("Try a potato dish. It is egg-free.")
+    assert "potato" not in ask(message="Egg fried rice").json()["reply"]
+
+
+def test_bare_spend_ceiling_does_not_match_time():
+    assert agent.price_cap("Find a snack under 350 that arrives quickly") == 349
+    assert agent.price_cap("Find lunch under 20 minutes") is None
+
+
+def test_order_cart_does_not_add_the_same_dish():
+    from app.action_intent import exact_action
+
+    history = [{"role": "assistant", "entities": [{"id": "D0001", "complete": True}]}]
+    assert exact_action("Order it", history, agent.price_cap) is None
+    assert exact_action("Order my cart", history, agent.price_cap).action == "preview_order"

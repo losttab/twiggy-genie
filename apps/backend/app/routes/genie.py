@@ -3,17 +3,20 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from groq import APITimeoutError
+from groq import APIStatusError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import conversations
 import re
 
-from ..action_intent import exact_action, unclear_dish
+from ..action_intent import (OrderProposal, QuantityProposal, delegated_order, delivery_limit, exact_action,
+                             quantity_edit, recent_entities, unclear_dish)
 from ..agent import AgentError, Answer, answer, price_cap, redact_secrets
 from ..auth import CurrentUser
 from ..database import DatabaseUnavailable
 from ..food import CommerceError
+from ..conversation_food import CLEAR, declared
+from ..schemas.mcp import SearchResults, Restaurant
 from .genie_actions import CONTROLS, commit_action
 from .profile import get_profile
 
@@ -42,11 +45,33 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
     pool = request.app.state.db_pool
     # MCP's async task groups can wrap failures in an ExceptionGroup.
     try:
+        exclusions, diets = declared(message)
+        clear = message.casefold().replace(chr(8217), "'").strip().rstrip(".!") == CLEAR
+        if exclusions or diets or clear:
+            if clear and create:
+                raise CommerceError("CONVERSATION_NOT_FOUND", 404)
+            if clear and not prompt.requestId:
+                raise CommerceError("REQUEST_ID_REQUIRED", 400)
+            recorded = await run_in_threadpool(conversations.record_food_safety, pool, owner, cid, create,
+                                               prompt.requestId, message, exclusions, diets, clear=clear)
+            if recorded is not None:
+                return recorded
         revision, history, cap, cached = await run_in_threadpool(
             conversations.load, pool, owner, cid, create, prompt.requestId, message)
         if cached is not None:
             return cached
         action = exact_action(message, history, price_cap)
+        quantity = quantity_edit(message)
+        if quantity is not None and 1 <= quantity <= 100:
+            entities = recent_entities(history)
+            dishes = {row["id"] for row in entities if re.fullmatch(r"D[0-9]{4}", row["id"])}
+            if len(dishes) == 1 and all(row.get("complete") for row in entities):
+                action = QuantityProposal(action="set_quantity", dishId=next(iter(dishes)), quantity=quantity)
+        if isinstance(action, OrderProposal) and cap is not None:
+            if cap < 1 and action.spendingLimit is None:
+                raise CommerceError("SPENDING_LIMIT")
+            if action.spendingLimit is None:
+                action.spendingLimit = cap
         if action and prompt.requestId:
             control = CONTROLS[action.action](
                 **action.model_dump(), requestId=prompt.requestId, expectedRevision=revision)
@@ -55,6 +80,8 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
         if action:
             result = Answer(reply="Review the proposed action. No action has been taken.",
                             toolsUsed=[], actionProposal=action)
+        elif quantity is not None:
+            result = Answer(reply="Which cart item and quantity (1 to 100) should I use?", toolsUsed=[])
         elif unclear_dish(message, history) and re.match(r"(?i)(?:please )?add\b", message):
             result = Answer(reply="Which dish ID should I add?", toolsUsed=[])
         elif re.fullmatch(r"(?i)(?:yes|confirm(?: (?:my |the )?(?:order|cancellation))?|"
@@ -63,6 +90,28 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
                             toolsUsed=[])
         else:
             result = await answer(request.app, authorization, message, defaults, history, cap)
+            if delegated_order(message) and prompt.requestId:
+                limit = price_cap(message)
+                if limit is None:
+                    limit = cap
+                if limit is None:
+                    # Delegation does not imply consent to exceed the saved budget.
+                    limit = defaults.get("budget")
+                eta_limit = delivery_limit(message)
+                rows = (row for data in result.results for row in (
+                    data.restaurants if isinstance(data, SearchResults) else
+                    [data] if isinstance(data, Restaurant) else []))
+                candidates = [dish for row in rows if row.is_open for dish in row.items
+                              if (limit is None or dish.price <= limit)
+                              and (eta_limit is None or dish.etaMinutes <= eta_limit)]
+                if candidates:
+                    chosen = min(candidates, key=lambda dish: (dish.etaMinutes, dish.price, dish.id))
+                    control = CONTROLS["add_and_preview"](
+                        action="add_and_preview", dishId=chosen.id, quantity=1, spendingLimit=limit,
+                        requestId=prompt.requestId, expectedRevision=revision)
+                    return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
+                                                   authorization, create=create, delegated=True,
+                                                   max_eta=eta_limit, discovery_tools=result.toolsUsed)
         result.conversationId = cid
         # Scrub string values before serialization, retaining typed IDs and numbers.
         def scrub(value):
@@ -86,6 +135,11 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
             error = error.exceptions[0]
         if isinstance(error, (TimeoutError, APITimeoutError)):
             return JSONResponse({"code": "AGENT_TIMEOUT"}, status_code=504)
+        if isinstance(error, APIStatusError):
+            if error.status_code == 429:
+                return JSONResponse({"code": "AGENT_RATE_LIMITED"}, status_code=503)
+            if error.status_code == 400:
+                return JSONResponse({"code": "AGENT_PROVIDER_REJECTED"}, status_code=502)
         if isinstance(error, AgentError) and str(error) != "AGENT_UNAVAILABLE":
             return JSONResponse({"code": str(error)}, status_code=502)
         return JSONResponse({"code": "AGENT_UNAVAILABLE"}, status_code=503)
