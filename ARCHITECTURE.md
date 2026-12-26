@@ -1,5 +1,7 @@
 # Twiggy Genie architecture
 
+M9.3 prepares Vercel frontend plus one Render Python service, reusing Supabase. deployment/README.md records costs, environment and smoke gates. Proposed deployment/runtime-role.sql introduces a non-bypass SQL login with per-user RLS and narrowly scoped privileges; hosted application remains pending approval. Every private SQL transaction now binds the verified owner UUID with transaction-local set_config. Commit/rollback clears that binding on pooled connections. Profile/Auth SDK behavior is unchanged. API_ORIGIN rejects insecure remote destinations before build.
+
 M8 routes explicit conversational swaps into SwapControl and the existing commit_action transaction. The profile/cart locks resolve the source against current owned rows, compatible replacements stay in the same restaurant, and less-spicy delegation chooses a cheaper-or-equal unit price. Replace preserves quantity and quote rechecks the complete cart. Conversation revision and request replay persist atomically with the change. Host/origin allowlists preserve MCP rebinding protection for configured public deployments; API_HOST controls the Uvicorn bind interface.
 
 ## FastAPI migration through Stage 6.7
@@ -20,7 +22,7 @@ FastAPI lifespan opens and closes one synchronous Psycopg pool per worker in a t
 
 Use `with transaction(request.app.state.db_pool) as conn` inside a synchronous service running in a worker thread. Bind values with `conn.execute(sql, params)` using %s placeholders. Dictionary rows preserve PostgreSQL types. Normal exit commits, exceptions roll back and checkout always ends. Driver errors map to a generic 503. Let business errors escape the transaction before handling them.
 
-Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. Never persist user IDs, JWTs or roles in session settings. Profile and evaluation routes still use the Supabase SDK.
+Direct SQL does not carry the Supabase bearer identity. Pass the verified CurrentUser ID explicitly, constrain reads, writes and locks by owner, and join child rows through owned parents. The proposed runtime role additionally uses a transaction-local owner setting; never persist identities, JWTs or role changes across pooled transactions. Profile and evaluation routes still use the Supabase SDK.
 
 ### Stage 6.7 security review
 

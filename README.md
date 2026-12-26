@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+See [deployment preparation](deployment/README.md) for Vercel/Render configuration, expected hosting cost, the pending least-privilege SQL approval and public staging smoke commands. No hosting purchase or public deployment has occurred.
+
 The [M8 requirement audit](M8_AUDIT.md) maps the brief to source and tests. Genie supports “swap D0001 for something less spicy” and explicit replacement IDs through transactional cart validation. Ambiguous source dishes require clarification.
 
 For hosting, set API_HOST=0.0.0.0 and PORT. Set MCP_ALLOWED_HOSTS to exact public host names (comma-separated, including ports when needed), and MCP_ALLOWED_ORIGINS to exact HTTPS origins for clients sending Origin headers. API_ORIGIN in Next.js must target the backend. Provision credentials and the Supabase CA separately before deployment.

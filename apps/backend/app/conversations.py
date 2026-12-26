@@ -59,7 +59,7 @@ def context_for(rows):
 
 
 def load(pool, owner, cid, create, request_id, message):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         if create:
             row = db.execute("select revision from conversations where id=%s and user_id=%s",
                              (cid, owner)).fetchone()
@@ -78,7 +78,7 @@ def load(pool, owner, cid, create, request_id, message):
 
 
 def save(pool, owner, cid, create, revision, request_id, message, answer):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         if create:
             db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing",
                        (cid, owner))
@@ -94,7 +94,7 @@ def save(pool, owner, cid, create, revision, request_id, message, answer):
 
 def record_food_safety(pool, owner, cid, create, request_id, message, exclusions, diets, *, clear=False):
     """Take the conversation lock before the profile lock, as action commits do."""
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         if create and not clear:
             db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing", (cid, owner))
         state = owned(db, owner, cid, lock=True)
@@ -153,7 +153,7 @@ def append_turn(db, owner, cid, revision, request_id, message, answer):
 
 
 def listing(pool, owner):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         return db.execute("""
             select id as "conversationId", updated_at as "updatedAt", revision as turns
             from conversations where user_id=%s order by updated_at desc,id desc limit 50
@@ -161,7 +161,7 @@ def listing(pool, owner):
 
 
 def messages(pool, owner, cid, after):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         owned(db, owner, cid, lock=True)
         return db.execute("""
             select m.position,m.role,m.content,m.response - 'entities' as response
@@ -171,7 +171,7 @@ def messages(pool, owner, cid, after):
 
 
 def delete(pool, owner, cid):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         owned(db, owner, cid, lock=True)
         if not db.execute("""delete from conversations where user_id=%s and id=%s
                               and cardinality(food_exclusions)=0 and cardinality(food_diets)=0 returning id""",

@@ -1,5 +1,7 @@
 # Round 2 acceptance criteria
 
+M9.3 local deployment preparation is complete in deployment/. The complete runtime-role SQL and hosted password provisioning require approval before public exposure; no hosted role has changed. Per-user transaction-local identity supports its fail-closed RLS. Repository visibility is verified public with creation time 2026-12-21T13:14:14Z; eligibility against unlock remains unverified without the official unlock timestamp.
+
 M8 coverage is recorded in M8_AUDIT.md. Conversational swaps preserve quantity and reuse transaction/replay protections. Named external assistant verification, hosted schema readiness and public deployment remain open gates. Streaming is G1 in BRIEF.md and remains deferred.
 
 M7.5 replaces catalog reply arithmetic with deterministic commerce quotes for explicit serving counts. Structured affordability distinguishes subtotal, fees, payable total, explicit limits and profile-budget preferences. Unresolved counts and existing carts require clarification. The independent diagnostic flags unsupported historical affordability claims without changing M6 scoring.

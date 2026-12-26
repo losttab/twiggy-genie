@@ -39,7 +39,7 @@ def ground(pool, owner, message, answer, cap):
         return answer
     quantity = requested_quantity(message)
     quotes = []
-    with transaction(pool) as conn:
+    with transaction(pool, owner) as conn:
         profile = commerce_actions.lock_profile(conn, owner)
         existing = cart.active_cart(conn, owner)
         diet, exclusions = effective(conn, profile)

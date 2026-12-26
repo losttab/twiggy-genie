@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -64,13 +65,16 @@ def open_pool() -> ConnectionPool[_Connection] | None:
 
 
 @contextmanager
-def transaction(pool: ConnectionPool[_Connection] | None) -> Iterator[psycopg.Connection[DictRow]]:
+def transaction(pool: ConnectionPool[_Connection] | None, owner: UUID | str | None = None) -> Iterator[psycopg.Connection[DictRow]]:
     """Use in synchronous services. Bind values with execute(sql, params)."""
     if pool is None:
         raise DatabaseUnavailable("Database configuration missing")
     try:
         # Pool checkout commits on normal exit, rolls back on exceptions and always releases.
         with pool.connection() as connection:
+            if owner is not None:
+                identity = str(UUID(str(owner)))
+                connection.execute("select set_config('twiggy.owner',%s,true)", (identity,))
             yield connection
     except psycopg.Error:
         raise DatabaseUnavailable("Database operation failed") from None

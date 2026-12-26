@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: twiggy-api-staging
+    runtime: python
+    plan: starter
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install --upgrade pip==26.1.1 && python -m pip install --group apps/backend/pyproject.toml:runtime
+    startCommand: cd apps/backend && python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.5
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSLROOTCERT
+        value: /etc/secrets/supabase-ca.pem
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: MCP_ALLOWED_HOSTS
+        sync: false
+      - key: MCP_ALLOWED_ORIGINS
+        sync: false

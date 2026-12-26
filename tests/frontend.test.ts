@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, createApi } from "../apps/frontend/lib/api";
 import { resolveTheme, themeBoot, themePreference } from "../apps/frontend/lib/theme";
-import { validatePublicKey } from "../apps/frontend/next.config.mjs";
+import { validateApiOrigin, validatePublicKey } from "../apps/frontend/next.config.mjs";
 import { runInNewContext } from "node:vm";
+
+it("proxies authenticated requests only to a secure or loopback origin", () => {
+  expect(validateApiOrigin("https://api.example.test/")).toBe("https://api.example.test");
+  expect(validateApiOrigin("http://127.0.0.1:8000")).toBe("http://127.0.0.1:8000");
+  for (const origin of ["http://api.example.test", "https://user:secret@api.example.test", "https://api.example.test/path", "https://api.example.test/?secret=value"]) {
+    expect(() => validateApiOrigin(origin)).toThrow();
+  }
+});
 import { actionError, makeApproval, mergeHistory, recentCursor } from "../apps/frontend/lib/workspace";
 
 const initial = { access_token: "old", user: { id: "owner" } };

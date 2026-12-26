@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api")
 
 @contextmanager
 def with_profile(request: Request, user_id: str):
-    with transaction(request.app.state.db_pool) as conn:
+    with transaction(request.app.state.db_pool, user_id) as conn:
         # A stable owner lock also serializes concurrent first-cart creation.
         profile = commerce_actions.lock_profile(conn, user_id)
         try:
@@ -74,11 +74,11 @@ def place_order(request: Request, user: CurrentUser, body: Placement):
 
 @router.get("/orders/{id}")
 def track_order(id: OrderId, request: Request, user: CurrentUser):
-    with transaction(request.app.state.db_pool) as conn:
+    with transaction(request.app.state.db_pool, user.user_id) as conn:
         return orders.lifecycle(conn, user.user_id, id, cancel=False)
 
 
 @router.post("/orders/{id}/cancel")
 def cancel_order(id: OrderId, request: Request, user: CurrentUser, body: Any = Body(default=None)):
-    with transaction(request.app.state.db_pool) as conn:
+    with transaction(request.app.state.db_pool, user.user_id) as conn:
         return commerce_actions.cancel(conn, user.user_id, id)

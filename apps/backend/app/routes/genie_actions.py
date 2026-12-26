@@ -181,7 +181,7 @@ def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
 
 def commit_action(pool, owner, cid, control, message, authorization, *, create=False,
                   delegated=False, max_eta=None, discovery_tools=()):
-    with transaction(pool) as db:
+    with transaction(pool, owner) as db:
         if create:
             db.execute("insert into conversations(id,user_id) values (%s,%s) on conflict do nothing",
                        (cid, owner))
