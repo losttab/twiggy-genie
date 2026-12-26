@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import secrets
+from uuid import uuid4
 
 import psycopg
 from psycopg import sql
@@ -26,9 +27,14 @@ def test_complete_runtime_role(pool, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "")
     with local_server(pool, monkeypatch) as api:
         mcp_workflow(api, pool)
+        compound_headers = {"Authorization": "Bearer " + evaluation_token(api)}
+        compound = api.post("/api/genie", headers=compound_headers, json={
+            "message": "Add one D2114 from R085 to my cart and preview my checkout up to INR 300",
+            "requestId": str(uuid4())})
+        assert compound.status_code == 200, compound.text
+        assert compound.json()["pendingAction"]["approvedTotal"] == 272
         headers = {"Authorization": "Bearer " + evaluation_token(api)}
         other = {"Authorization": "Bearer " + evaluation_token(api)}
-        from uuid import uuid4
         response = api.post("/api/genie", headers=headers, json={"message": "Order D0154", "requestId": str(uuid4())})
         assert response.status_code == 200, response.text
         cid = response.json()["conversationId"]

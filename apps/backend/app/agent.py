@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .action_intent import (AddProposal, CancelProposal, ActionProposal, OrderProposal, delegated_order, delivery_limit,
                             exact_dish_query, matches_dish, entities_from_results, intent_kind, recent_entities)
 from .food import ALIASES, KNOWN, conflict
+from .action_intent import BUDGET_DECLARATION
 from .schemas.mcp import Cart, Order, OrderDetails, OrderPreview, PendingAction, Restaurant, SearchResults
 
 RESULT_TYPES = {"search_restaurants": SearchResults, "get_menu": Restaurant,
@@ -143,12 +144,14 @@ def price_cap(message: str) -> int | None:
         r"(?i)(?<!\w)(under|below|less than|up to|at most|no more than|<=|<)\s*"
         r"(?:(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:INR|rupees|Rs)\b)"
         r"(?!\w|[.,]\d)", message)
+    declarations = re.findall(BUDGET_DECLARATION + r"(?!\w|[.,]\d)", message, re.I)
     if not matches:
         # A bare ceiling in a food request can mean rupees. Avoid durations and quantities.
         matches = re.findall(
             r"(?i)\b(under|below|less than|up to|at most|no more than)\s+(\d+)"
             r"(?=\s*(?:[,.!?]?(?:$|\s+(?:that|with|for|and)\b)|[;,]))", message)
         matches = [(operator, value, "") for operator, value in matches]
+    matches.extend(("up to", value.replace(",", ""), "") for value in declarations)
     if len(matches) != 1:
         return None
     op, prefix, suffix = matches[0]

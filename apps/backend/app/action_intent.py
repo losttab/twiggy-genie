@@ -46,10 +46,66 @@ ActionProposal = Annotated[AddProposal | OrderProposal | QuantityProposal | Prev
 
 LEAD = r"(?:(?:please|(?:can|could|would) you) )?"
 CEILING = r"(?:under|below|less than|up to|at most|no more than) (?:(?:\u20b9|inr ?|rs\.? ?)\d[\d,]*(?:\.\d+)?|\d[\d,]*)"
+QUANTITY_WORDS = {word: n for n, word in enumerate(
+    "one two three four five six seven eight nine ten".split(), 1)}
+BUDGET_DECLARATION = (r"(?:my |our |the )?(?:total )?budget"
+                      r"(?:,?\s*(?:including|inclusive of|with)\s+(?:all\s+)?fees,?)?\s*"
+                      r"(?:is|of|=|:)\s*(?:\u20b9|inr\s*|rs\.?\s*)(\d[\d,]*(?:\.\d+)?)")
+CHECKOUT_ADD = (LEAD + r"(?:please )?(?:add|put) (.+?)(?: (?:to|in|into) (?:my|the) cart)?\s*(?:,\s*)?"
+                r"(?:and then|and|then) (?:please )?(?:(?:show|give)(?: me)? (?:the |a |my )?"
+                r"(?:checkout|order) preview|preview (?:my |the )?(?:checkout|order))")
+
+
+class CheckoutSelection(Proposal):
+    dishRef: str
+    restaurantRef: str | None = None
+    quantity: int
+    spendingLimit: int | None = None
+
+
+def requested_quantity(message):
+    number = r"\d+|" + "|".join(QUANTITY_WORDS)
+    values = re.findall(rf"\bfor\s+({number})\b|\b({number})\s+(?:servings?|portions?|plates?)\b|"
+                        rf"\b(?:add|put|order)\s+({number})\b", message.casefold())
+    quantities = {QUANTITY_WORDS.get(value, int(value) if value.isdigit() else 0)
+                  for group in values for value in group if value}
+    if len(quantities) == 1 and 1 <= next(iter(quantities)) <= 100:
+        return quantities.pop()
+    return None
+
+
+def checkout_add_intent(message):
+    return bool(re.match(LEAD + r"(?:please )?(?:add|put)\b", message.casefold()) and re.search(
+        r"\b(?:checkout preview|order preview|preview (?:my |the )?(?:order|checkout))\b", message.casefold()))
+
+
+def checkout_selection(message, price_cap):
+    text = " ".join(message.casefold().split()).rstrip(".!?")
+    cap = price_cap(text)
+    budget = re.search(r"(?:[.;]\s*|\s+)(?:" + BUDGET_DECLARATION + r")$", text)
+    ceiling = re.search(r" (" + CEILING + r")$", text)
+    suffix = budget or ceiling
+    if suffix:
+        if cap is None or cap < 1:
+            return None
+        text = text[:suffix.start()].rstrip(". ,;")
+    match = re.fullmatch(CHECKOUT_ADD, text)
+    quantity = requested_quantity(message)
+    if not match or quantity is None:
+        return None
+    reference = re.sub(r"^(?:\d+|" + "|".join(QUANTITY_WORDS) + r")\s+", "", match[1])
+    reference = re.sub(r"^(?:servings?|portions?|plates?)\s+(?:of\s+)?", "", reference)
+    parts = re.split(r"\s+(?:from|at)\s+", reference, maxsplit=1)
+    if not re.search(r"\w", parts[0]) or len(parts) == 2 and not parts[1]:
+        return None
+    return CheckoutSelection(dishRef=parts[0], restaurantRef=parts[1] if len(parts) == 2 else None,
+                             quantity=quantity, spendingLimit=cap)
 
 
 def intent_kind(message: str):
     text = message.casefold()
+    if checkout_add_intent(message):
+        return OrderProposal
     for pattern, schema in (
         (r"order\s+(?!status\b|tracking\b|history\b)", OrderProposal),
         (r"add\b", AddProposal),
@@ -97,13 +153,13 @@ def matches_dish(query, name):
 
 
 def quantity_edit(message):
-    words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    words = QUANTITY_WORDS
     match = re.fullmatch(LEAD + r"(?:make it|set (?:the )?quantity to) ([a-z]+|[0-9]{1,3})[.!?]*",
                          message.casefold())
     if not match:
         return None
     value = match[1]
-    return int(value) if value.isdecimal() else words.index(value) + 1 if value in words else 0
+    return int(value) if value.isdecimal() else words.get(value, 0)
 
 
 def entities_from_results(results):
@@ -165,12 +221,12 @@ def exact_action(message, history, price_cap):
         return None
     reference = match[1]
     quantity = 1
-    words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    words = QUANTITY_WORDS
     first, sep, rest = reference.partition(" ")
     if sep and (first.isascii() and first.isdecimal() or first in words):
         if first.isdecimal() and len(first) > 3:
             return None
-        quantity = int(first) if first.isdecimal() else words.index(first) + 1
+        quantity = int(first) if first.isdecimal() else words[first]
         reference = rest
     if not 1 <= quantity <= 100:
         return None

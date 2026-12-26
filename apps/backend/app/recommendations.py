@@ -2,24 +2,11 @@
 import re
 
 from . import cart, commerce_actions
-from .action_intent import exact_dish_query, matches_dish
+from .action_intent import exact_dish_query, matches_dish, requested_quantity
 from .conversation_food import effective
 from .database import transaction
 from .food import CommerceError
 from .schemas.mcp import Cart, Restaurant, SearchResults
-
-
-def requested_quantity(message):
-    words = {word: index for index, word in enumerate(
-        "one two three four five six seven eight nine ten".split(), 1)}
-    number = r"\d+|" + "|".join(words)
-    values = re.findall(rf"\bfor\s+({number})\b|\b({number})\s+(?:servings?|portions?|plates?)\b|"
-                        rf"\border\s+({number})\b", message.casefold())
-    quantities = {words.get(value, int(value) if value.isdigit() else 0)
-                  for group in values for value in group if value}
-    if len(quantities) == 1 and 1 <= next(iter(quantities)) <= 100:
-        return quantities.pop()
-    return None
 
 
 def ground(pool, owner, message, answer, cap):

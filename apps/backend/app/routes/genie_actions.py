@@ -1,5 +1,6 @@
 """Authenticated action controls. No model output reaches this dispatcher."""
 from typing import Annotated, Literal
+import re
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -16,6 +17,7 @@ from ..orders import lifecycle
 from ..schemas.commerce import Add, DishId, Limit, Quantity, Replace, Update
 from ..conversation_food import effective
 from ..food import conflict
+from ..action_intent import CheckoutSelection, matches_dish
 from ..schemas.mcp import Cart, Order, OrderDetails, OrderPreview, PendingAction
 
 router = APIRouter(prefix="/api/genie/conversations")
@@ -37,6 +39,12 @@ class AddControl(Control):
 class PreviewControl(Control):
     action: Literal["preview_order"]
     spendingLimit: Annotated[Limit, Field(strict=True)] | None = None
+
+
+class SelectedCheckout(Control, CheckoutSelection):
+    """Server-only selection parsed from the current message; absent from action API."""
+    action: Literal["add_and_preview"] = "add_and_preview"
+    contextDishIds: list[DishId] = Field(default_factory=list)
 
 
 class QuantityControl(Control):
@@ -93,6 +101,30 @@ def approved_pending(db, owner, cid, control):
 
 def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
     pending = None
+    if isinstance(control, SelectedCheckout):
+        profile = lock_profile(db, owner)
+        reference = control.dishRef
+        # Exact catalog IDs can be supplied directly. Names without a venue require
+        # verified conversation candidates; a named venue disambiguates its menu.
+        explicit_id = reference.upper() if re.fullmatch(r"d[0-9]{4}", reference) else None
+        ids = [explicit_id] if explicit_id else control.contextDishIds
+        if not control.restaurantRef and not ids:
+            return Answer(reply="Which dish and restaurant should I use for the checkout preview?", toolsUsed=[])
+        rows = db.execute("""select d.id,d.name,r.id as restaurant_id from dishes d
+                             join restaurants r on r.id=d.restaurant_id
+                             where lower(r.city)=lower(%s)
+                             and (%s::text is null or lower(r.name)=%s or lower(r.id)=%s)
+                             and (cardinality(%s::text[])=0 or d.id=any(%s::text[]))
+                             order by d.id for share of d,r""",
+                          (profile["city"], control.restaurantRef, control.restaurantRef,
+                           control.restaurantRef, ids, ids)).fetchall()
+        matches = [row for row in rows if row["id"] == explicit_id or (
+            not explicit_id and matches_dish(reference, row["name"]))]
+        if len(matches) != 1:
+            return Answer(reply="I couldn't resolve one exact dish and variant at the requested restaurant. Please provide the dish ID and restaurant; nothing was added or previewed.", toolsUsed=[])
+        control = AddControl(action="add_and_preview", dishId=matches[0]["id"], quantity=control.quantity,
+                             spendingLimit=control.spendingLimit, requestId=control.requestId,
+                             expectedRevision=control.expectedRevision)
     if isinstance(control, SwapControl):
         profile = lock_profile(db, owner)
         current = cart.active_cart(db, owner)
@@ -143,6 +175,8 @@ def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
             add(db, profile, Add(action="add", dishId=control.dishId, quantity=control.quantity,
                                  **({"spendingLimit": control.spendingLimit} if control.spendingLimit else {})))
         data = OrderPreview.model_validate(preview(db, profile, control.spendingLimit))
+        if data.spendingLimit is not None and data.total > data.spendingLimit:
+            raise CommerceError("SPENDING_LIMIT")
         if max_eta is not None and data.etaMinutes > max_eta:
             raise CommerceError("DELIVERY_LIMIT", 409)
         pending = PendingAction(

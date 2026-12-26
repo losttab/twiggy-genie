@@ -11,14 +11,15 @@ from ..recommendations import ground
 import re
 
 from ..action_intent import (OrderProposal, QuantityProposal, delegated_order, delivery_limit, exact_action,
-                             quantity_edit, recent_entities, unclear_dish)
+                             quantity_edit, recent_entities, unclear_dish, checkout_add_intent, checkout_selection,
+                             matches_dish)
 from ..agent import AgentError, Answer, answer, price_cap, redact_secrets
 from ..auth import CurrentUser
 from ..database import DatabaseUnavailable
 from ..food import CommerceError
 from ..conversation_food import CLEAR, declared
 from ..schemas.mcp import SearchResults, Restaurant
-from .genie_actions import CONTROLS, SwapControl, commit_action
+from .genie_actions import CONTROLS, SelectedCheckout, SwapControl, commit_action
 from .profile import get_profile
 
 router = APIRouter(prefix="/api")
@@ -61,6 +62,26 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
             conversations.load, pool, owner, cid, create, prompt.requestId, message)
         if cached is not None:
             return cached
+        if checkout_add_intent(message):
+            selection = checkout_selection(message, price_cap)
+            if selection is None:
+                result = Answer(reply="Please clarify the dish/restaurant, quantity or total-budget wording for the checkout preview. Nothing was added.", toolsUsed=[])
+            elif not prompt.requestId:
+                raise CommerceError("REQUEST_ID_REQUIRED", 400)
+            else:
+                if selection.spendingLimit is None:
+                    selection.spendingLimit = cap
+                if selection.spendingLimit is not None and selection.spendingLimit < 1:
+                    raise CommerceError("SPENDING_LIMIT")
+                control = SelectedCheckout(**selection.model_dump(), requestId=prompt.requestId,
+                    expectedRevision=revision, contextDishIds=[row["id"] for row in recent_entities(history)
+                        if re.fullmatch(r"D[0-9]{4}", row["id"]) and row.get("complete")
+                        and row.get("uniqueName") and matches_dish(selection.dishRef, row.get("name") or "")])
+                return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
+                                               authorization, create=create)
+            result.conversationId = cid
+            return await run_in_threadpool(conversations.save, pool, owner, cid, create, revision,
+                                           prompt.requestId, message, result)
         swap = re.fullmatch(r"(?i)(?:please )?(?:swap|replace) (.{1,120}?) (?:for|with) "
                             r"(something (?:less spicy|milder)|D[0-9]{4})[.!?]*", message)
         if swap:
