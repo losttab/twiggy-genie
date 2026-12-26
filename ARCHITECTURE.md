@@ -143,6 +143,10 @@ A bare contextual quantity change needs a single verified candidate in conversat
 The MCP loop caches identical reads within a turn. Structured results survive a provider failure or truncated final completion if a read succeeded earlier. Safety-sensitive catalog answers use verified records, and unsupported textual alternatives are withheld. Two transient retries are shared across the turn. Retry-After is honored within the deadline, with jitter on fallback delays. Permanent provider HTTP 400 is classified separately and is not retried. No provider retry can run a commerce mutation.
 
 
+### M7.5 deterministic affordability
+
+After inference, Genie routes catalog results through recommendations.ground in a short synchronous transaction. It locks the authenticated profile and active cart, resolves effective chat safety, and reuses cart.quote with hypothetical dish rows loaded from PostgreSQL. This performs no cart, confirmation or order writes. Prices and totals are fresh at that transaction; checkout revalidates them later. Existing carts require an explicit edit before quoting recommendations. Up to 20 distinct returned dish IDs receive independent serving quotes. Current commerce fees are zero. Typed affordability results expose subtotal, fees, payable total, hard-limit compliance and saved-budget preference compliance. Catalog prose is rendered deterministically, replacing model arithmetic. Unknown quantities receive a clarification. The separate evals/affordability_diagnostic.py supplies conservative review flags without changing the M6 scorer.
+
 ### M7.3 shared-cart constraints and delegation
 
 Migration 004 stores explicitly declared food exclusions and diets on their originating conversations. The cart is account-wide, so the effective scope is the union of exclusions across the owner's chats and saved profile, and the strictest applicable diet. The same PostgreSQL resolver feeds FastAPI discovery and quote validation and Express commerce. MCP calls those existing FastAPI services. Temporary delivery, spice and search preferences remain distinct from durable food safety.

@@ -1,5 +1,9 @@
 # Twiggy Genie
 
+Genie catalog replies include deterministic serving quotes when quantity is clear and the cart is empty. Quotes separate item subtotal, fees and payable total, and distinguish explicit caps from the saved budget preference. Current commerce fees are zero. An existing cart requires an explicit edit before a recommendation can establish affordability. Checkout remains the final price and approval boundary.
+
+An independent historical-reply diagnostic can be run with `apps/backend/.venv/Scripts/python.exe -B evals/affordability_diagnostic.py <results.json> --quantity 2 --unit-prices 343 171 --budget 500`. It emits review flags and leaves original scoring intact.
+
 India AI Open Round 2 · AI-assisted food ordering for India
 
 Phase 3 includes authenticated discovery, carts, guarded checkout and simulated order tracking. The landing page and health endpoint run without credentials.

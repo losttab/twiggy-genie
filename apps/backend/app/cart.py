@@ -66,9 +66,9 @@ def edit(conn, user_id, cart, change: Add | Clear | Remove | Replace | Update):
     ).fetchone()
 
 
-def quote(conn, profile, cart):
-    rows = []
-    if cart and cart["active"]:
+def quote(conn, profile, cart, *, candidate_rows=None):
+    rows = candidate_rows if candidate_rows is not None else []
+    if candidate_rows is None and cart and cart["active"]:
         rows = conn.execute(
             """select d.*,i.quantity from cart_items i join dishes d on d.id=i.dish_id
                join carts c on c.id=i.cart_id where c.id=%s and c.user_id=%s

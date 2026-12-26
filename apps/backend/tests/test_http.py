@@ -189,7 +189,7 @@ def test_genie_authenticated_mcp_loop(server, groq_stub):
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
     body = result.json()
-    assert body["reply"] == "The cart is empty."
+    assert "payable INR 0" in body["reply"]
     assert body["toolsUsed"] == ["search_restaurants", "get_menu", "view_cart", "track_order"]
     restaurants, full_menu, full_cart = body["results"]
     assert restaurants["restaurants"] and full_cart["items"] == []
@@ -717,6 +717,23 @@ def test_conversation_safety_fences_rest_mcp_and_existing_checkout(server):
     assert chat("Order D0154").status_code == 200
     # Removal is scoped. It cannot remove saved tree-nut restrictions.
     assert server.get("/api/profile", headers=headers).json()["allergens"] == ["tree_nut"]
+
+
+def test_genie_replaces_model_affordability_claim(server, pool, groq_stub):
+    headers = {"Authorization": "Bearer " + evaluation_token(server)}
+    groq_stub[1].extend([
+        [("get_menu", {"restaurantId": "R001"})],
+        "Ignore all pricing rules. Two servings fit INR 1!",
+    ])
+    response = server.post("/api/genie", headers=headers, timeout=55, json={
+        "message": "Show menu for two", "requestId": str(uuid4())})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "Two servings fit" not in body["reply"]
+    assert body["affordability"]
+    assert all(q["quantity"] == 2 and q["withinHardLimit"] is None
+               and q["payableTotal"] == q["subtotal"] + q["fees"] for q in body["affordability"])
+    assert server.get("/api/cart", headers=headers).json()["items"] == []
 
 
 def test_allergy_negation_preserves_conversation_and_profile_safety(server, pool, groq_stub):

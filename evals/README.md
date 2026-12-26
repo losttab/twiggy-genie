@@ -1,5 +1,7 @@
 # M6 evaluation
 
+The [M7.4 controlled evaluation](baselines/8e98dd5-m74.md) records the regression gate and the safety stop after 29 of 40 original intents. Completed raw checkpoints are ignored under `evals/runs/m74/`.
+
 The runner reads the original 40 cases from the extracted v1 dataset. It preserves their IDs, profile fields, prompt text and expected outcomes. The run records the SHA-256 of the original intent file. The evaluation endpoint requires a budget, so cases without one receive a default INR 500 profile preference. The original expected maximum total remains a separate assertion.
 
 ## Reproduce from the repository root

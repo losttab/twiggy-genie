@@ -18,6 +18,9 @@ TOKEN = "fixture-session-private"
 
 @pytest.fixture
 def ask(monkeypatch, groq_stub):
+    # Orchestration unit tests isolate database-backed reply grounding, covered by
+    # test_recommendations and the real HTTP integration suite.
+    monkeypatch.setattr("app.routes.genie.ground", lambda pool, owner, message, result, cap: result)
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setitem(app.dependency_overrides, authenticate, lambda: SimpleNamespace(user_id="fixture"))
     monkeypatch.setattr(conversations, "load", lambda *args: (0, [], None, None))

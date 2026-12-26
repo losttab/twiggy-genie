@@ -7,6 +7,7 @@ from groq import APIStatusError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import conversations
+from ..recommendations import ground
 import re
 
 from ..action_intent import (OrderProposal, QuantityProposal, delegated_order, delivery_limit, exact_action,
@@ -112,6 +113,8 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
                     return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
                                                    authorization, create=create, delegated=True,
                                                    max_eta=eta_limit, discovery_tools=result.toolsUsed)
+        result = await run_in_threadpool(ground, pool, owner, message, result,
+                                        price_cap(message) if price_cap(message) is not None else cap)
         result.conversationId = cid
         # Scrub string values before serialization, retaining typed IDs and numbers.
         def scrub(value):

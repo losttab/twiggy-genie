@@ -1,3 +1,13 @@
+# M7.5 deterministic recommendation pricing
+
+Catalog replies now use backend-verified quotes. Hypothetical serving quantities pass through the existing commerce validation without cart writes. Quotes distinguish subtotal, fees, payable total, explicit limits and saved-budget preferences. The current commerce policy adds no fees. Unresolved quantities and existing carts require clarification. A separate diagnostic flags the historical ID 29 reply without changing its score.
+
+Verified locally with disposable PostgreSQL and mocked inference: 219 backend tests passed, plus seven evaluator scoring/diagnostic tests, one deterministic evaluation smoke and 49 Vitest tests. TypeScript checks and both workspace production builds passed. A real HTTP regression replaces a malicious model affordability claim with deterministic quantities and totals. Fee-overrun tests use a controlled quote-policy fixture because current fees are zero. No post-patch paid inference was performed. Quantity parsing is conservative and at most 20 independent candidate quotes are returned; checkout must revalidate current prices.
+
+# M7.4 verification
+
+The full regression gate passed at `8e98dd5`. The sequential live evaluation stopped after ID 29 on a false two-serving affordability claim. It consumed 68,710 reported tokens and persisted zero orders. IDs 30–40 remain unexecuted. The [sanitized scorecard](evals/baselines/8e98dd5-m74.md) contains per-intent outcomes, M6 comparisons and manual findings.
+
 # M7.3 shared-cart safety and delegated checkout
 
 The deterministic dairy reproduction now blocks unsafe cart additions and previews. Migration 004 adds conversation food exclusions and diets. FastAPI and Express resolve the same effective scope from the owner's conversations and saved profile. MCP inherits enforcement through FastAPI. Scope changes advance the profile revision under lock, invalidating older confirmations. Restrictions survive cart reuse and chat switches until explicitly cleared in the originating chat. No saved dietary preferences are changed.
