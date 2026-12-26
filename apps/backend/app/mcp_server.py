@@ -1,11 +1,13 @@
 """Authenticated Streamable HTTP adapter for FastAPI commerce."""
 
 from typing import Annotated
+import os
 
 import httpx
 from fastapi import APIRouter, Depends, Response
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, StrictBool, ValidationError, WithJsonSchema
 
@@ -153,7 +155,17 @@ async def cancel_order(ctx: Context, orderId: Identifier) -> OrderDetails:
 
 
 def create_server() -> FastMCP:
-    server = CommerceMCP("Twiggy Genie", stateless_http=True, json_response=True, max_request_body_size=16384)
+    hosts = [value.strip() for value in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if value.strip()]
+    origins = [value.strip() for value in os.getenv("MCP_ALLOWED_ORIGINS", "").split(",") if value.strip()]
+    if any("*" in value or "/" in value for value in hosts) or any(
+        "*" in value or not value.startswith("https://") for value in origins
+    ):
+        raise ValueError("MCP requires exact hosts and HTTPS origins")
+    security = TransportSecuritySettings(
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *hosts],
+        allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*", *origins])
+    server = CommerceMCP("Twiggy Genie", stateless_http=True, json_response=True, max_request_body_size=16384,
+                         transport_security=security)
     for tool in (search_restaurants, get_menu, view_cart):
         server.add_tool(tool, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     for tool in (add_to_cart, preview_order, place_order, track_order, cancel_order):

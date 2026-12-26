@@ -1,5 +1,7 @@
 # Twiggy Genie architecture
 
+M8 routes explicit conversational swaps into SwapControl and the existing commit_action transaction. The profile/cart locks resolve the source against current owned rows, compatible replacements stay in the same restaurant, and less-spicy delegation chooses a cheaper-or-equal unit price. Replace preserves quantity and quote rechecks the complete cart. Conversation revision and request replay persist atomically with the change. Host/origin allowlists preserve MCP rebinding protection for configured public deployments; API_HOST controls the Uvicorn bind interface.
+
 ## FastAPI migration through Stage 6.7
 
 Stage 1 established the Express baseline. Stage 2 added a parallel FastAPI application in `apps/backend/app/main.py` on port 8000. Stage 6.7 makes FastAPI the local default and retains Express on 4000 for rollback and comparison. Both serve GET /health, GET and PUT /api/profile and POST /api/eval/token. Both also serve all nine commerce endpoints.

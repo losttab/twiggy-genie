@@ -1,5 +1,7 @@
 # Round 2 acceptance criteria
 
+M8 coverage is recorded in M8_AUDIT.md. Conversational swaps preserve quantity and reuse transaction/replay protections. Named external assistant verification, hosted schema readiness and public deployment remain open gates. Streaming is G1 in BRIEF.md and remains deferred.
+
 M7.5 replaces catalog reply arithmetic with deterministic commerce quotes for explicit serving counts. Structured affordability distinguishes subtotal, fees, payable total, explicit limits and profile-budget preferences. Unresolved counts and existing carts require clarification. The independent diagnostic flags unsupported historical affordability claims without changing M6 scoring.
 
 The original Express Phase 3 implements M1, M2, the M3 token endpoint and deterministic commerce checks for M5. Preserve BRIEF.md as the source contract.

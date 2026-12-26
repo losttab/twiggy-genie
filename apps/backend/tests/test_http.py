@@ -719,6 +719,51 @@ def test_conversation_safety_fences_rest_mcp_and_existing_checkout(server):
     assert server.get("/api/profile", headers=headers).json()["allergens"] == ["tree_nut"]
 
 
+def test_public_mcp_host_keeps_rebinding_protection(pool, monkeypatch):
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "api.example.test")
+    monkeypatch.setenv("MCP_ALLOWED_ORIGINS", "https://assistant.example.test")
+    with local_server(pool, monkeypatch) as server:
+        headers = {"Authorization": "Bearer " + evaluation_token(server),
+                   "Accept": "application/json, text/event-stream", "Host": "api.example.test"}
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "external-host-fixture", "version": "1"}}}
+        assert server.post("/mcp", headers=headers, json=payload).status_code == 200
+        assert server.post("/mcp", headers={**headers, "Host": "attacker.example.test"}, json=payload).status_code == 421
+        assert server.post("/mcp", headers={**headers, "Origin": "https://attacker.example.test"}, json=payload).status_code == 403
+
+
+def test_genie_swap_is_atomic_replayable_and_preserves_quantity(server, pool):
+    headers = {"Authorization": "Bearer " + evaluation_token(server)}
+    with transaction(pool) as db:
+        pair = db.execute("""select a.id as old,b.id as replacement from dishes a join dishes b
+                              on a.restaurant_id=b.restaurant_id join restaurants r on r.id=a.restaurant_id
+                              where r.city='Bengaluru' and r.is_open and a.veg_type='veg' and b.veg_type='veg'
+                              and not ('tree_nut'=any(a.allergens)) and not ('tree_nut'=any(b.allergens))
+                              and a.spice_level>b.spice_level and a.price>=b.price order by a.id,b.id limit 1""").fetchone()
+    assert pair
+    assert server.patch("/api/cart", headers=headers, json={"action": "add", "dishId": pair["old"], "quantity": 2}).status_code == 200
+    previous = server.post("/api/orders/preview", headers=headers).json()
+    payload = {"message": f"swap {pair['old']} for something less spicy", "requestId": str(uuid4())}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(2) as workers:
+        responses = list(workers.map(lambda _: server.post("/api/genie", headers=headers, json=payload), range(2)))
+    response = responses[0]
+    assert response.status_code == 200, response.text
+    assert responses[1].json() == response.json()
+    assert response.json()["toolsUsed"] == ["swap_item"]
+    assert response.json()["results"][0]["items"][0]["quantity"] == 2
+    assert response.json()["results"][0]["items"][0]["dishId"] != pair["old"]
+    assert server.post("/api/genie", headers=headers, json=payload).json() == response.json()
+    current = server.get("/api/cart", headers=headers).json()
+    assert len(current["items"]) == 1 and current["items"][0]["quantity"] == 2
+    stale = server.post("/api/orders", headers=headers, json={"confirmationId": previous["confirmationId"], "confirmed": True})
+    assert stale.json()["code"] == "STALE_CONFIRMATION"
+    unclear = server.post("/api/genie", headers=headers, json={"message": "swap nonexistent for something less spicy", "requestId": str(uuid4())})
+    assert "Which cart dish" in unclear.json()["reply"]
+    assert server.get("/api/cart", headers=headers).json() == current
+
+
 def test_genie_replaces_model_affordability_claim(server, pool, groq_stub):
     headers = {"Authorization": "Bearer " + evaluation_token(server)}
     groq_stub[1].extend([

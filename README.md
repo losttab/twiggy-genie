@@ -1,5 +1,9 @@
 # Twiggy Genie
 
+The [M8 requirement audit](M8_AUDIT.md) maps the brief to source and tests. Genie supports “swap D0001 for something less spicy” and explicit replacement IDs through transactional cart validation. Ambiguous source dishes require clarification.
+
+For hosting, set API_HOST=0.0.0.0 and PORT. Set MCP_ALLOWED_HOSTS to exact public host names (comma-separated, including ports when needed), and MCP_ALLOWED_ORIGINS to exact HTTPS origins for clients sending Origin headers. API_ORIGIN in Next.js must target the backend. Provision credentials and the Supabase CA separately before deployment.
+
 Genie catalog replies include deterministic serving quotes when quantity is clear and the cart is empty. Quotes separate item subtotal, fees and payable total, and distinguish explicit caps from the saved budget preference. Current commerce fees are zero. An existing cart requires an explicit edit before a recommendation can establish affordability. Checkout remains the final price and approval boundary.
 
 An independent historical-reply diagnostic can be run with `apps/backend/.venv/Scripts/python.exe -B evals/affordability_diagnostic.py <results.json> --quantity 2 --unit-prices 343 171 --budget 500`. It emits review flags and leaves original scoring intact.

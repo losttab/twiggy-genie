@@ -18,7 +18,7 @@ from ..database import DatabaseUnavailable
 from ..food import CommerceError
 from ..conversation_food import CLEAR, declared
 from ..schemas.mcp import SearchResults, Restaurant
-from .genie_actions import CONTROLS, commit_action
+from .genie_actions import CONTROLS, SwapControl, commit_action
 from .profile import get_profile
 
 router = APIRouter(prefix="/api")
@@ -61,6 +61,16 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
             conversations.load, pool, owner, cid, create, prompt.requestId, message)
         if cached is not None:
             return cached
+        swap = re.fullmatch(r"(?i)(?:please )?(?:swap|replace) (.{1,120}?) (?:for|with) "
+                            r"(something (?:less spicy|milder)|D[0-9]{4})[.!?]*", message)
+        if swap:
+            if not prompt.requestId:
+                raise CommerceError("REQUEST_ID_REQUIRED", 400)
+            control = SwapControl(action="swap_item", source=swap[1],
+                                  replacementId=swap[2].upper() if swap[2].upper().startswith("D") else None,
+                                  requestId=prompt.requestId, expectedRevision=revision)
+            return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
+                                           authorization, create=create)
         action = exact_action(message, history, price_cap)
         quantity = quantity_edit(message)
         if quantity is not None and 1 <= quantity <= 100:

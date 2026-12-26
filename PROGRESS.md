@@ -1,3 +1,9 @@
+# M8 mandatory completion
+
+M8_AUDIT.md maps mandatory requirements to actual source and local verification. Added deterministic natural-language swaps with ambiguity handling, quantity preservation, replay and stale-preview protection. Added public MCP host/origin configuration and an explicit API bind interface. Named external assistant, deployment and submission verification remain gated by hosted approval and environment configuration. No paid inference or hosted changes were performed.
+
+Final verification passed 221 Python tests on disposable PostgreSQL, seven evaluator scoring/diagnostic tests, 49 Vitest tests, TypeScript checks and both production builds. New tests cover concurrent swap replay, unchanged quantity, stale confirmations and configured public MCP host/origin checks. The first full run exposed an array-operator mistake in the new test fixture; the fixture was corrected and the final full run passed.
+
 # M7.5 deterministic recommendation pricing
 
 Catalog replies now use backend-verified quotes. Hypothetical serving quantities pass through the existing commerce validation without cart writes. Quotes distinguish subtotal, fees, payable total, explicit limits and saved-budget preferences. The current commerce policy adds no fees. Unresolved quantities and existing carts require clarification. A separate diagnostic flags the historical ID 29 reply without changing its score.

@@ -13,7 +13,9 @@ from ..database import transaction
 from ..food import CommerceError
 from ..commerce_actions import add, preview, place, cancel, lock_profile
 from ..orders import lifecycle
-from ..schemas.commerce import Add, DishId, Limit, Quantity, Update
+from ..schemas.commerce import Add, DishId, Limit, Quantity, Replace, Update
+from ..conversation_food import effective
+from ..food import conflict
 from ..schemas.mcp import Cart, Order, OrderDetails, OrderPreview, PendingAction
 
 router = APIRouter(prefix="/api/genie/conversations")
@@ -48,6 +50,12 @@ class CancelControl(Control):
     orderId: UUID
 
 
+class SwapControl(Control):
+    action: Literal["swap_item"]
+    source: str = Field(min_length=1, max_length=120)
+    replacementId: DishId | None = None
+
+
 class Approval(Control):
     action: Literal["confirm_order", "confirm_cancel"]
     pendingId: UUID
@@ -57,7 +65,7 @@ class Approval(Control):
     acceptBudgetOverrun: Annotated[bool, Field(strict=True)] = False
 
 
-ActionControl = Annotated[AddControl | QuantityControl | PreviewControl | CancelControl | Approval,
+ActionControl = Annotated[AddControl | QuantityControl | SwapControl | PreviewControl | CancelControl | Approval,
                           Field(discriminator="action")]
 CONTROLS = {"add_to_cart": AddControl, "add_and_preview": AddControl, "set_quantity": QuantityControl,
             "preview_order": PreviewControl, "prepare_cancel": CancelControl}
@@ -85,7 +93,32 @@ def approved_pending(db, owner, cid, control):
 
 def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
     pending = None
-    if isinstance(control, (AddControl, QuantityControl)) and control.action != "add_and_preview":
+    if isinstance(control, SwapControl):
+        profile = lock_profile(db, owner)
+        current = cart.active_cart(db, owner)
+        rows = db.execute("""select d.*,i.quantity from cart_items i join carts c on c.id=i.cart_id
+                             join dishes d on d.id=i.dish_id where c.user_id=%s and c.id=%s
+                             order by d.id for share of d,i""", (owner, current["id"] if current else None)).fetchall()
+        source = control.source.casefold().removeprefix("the ")
+        targets = [d for d in rows if source in {"it", "that", d["id"].casefold()}
+                   or source in d["name"].casefold()]
+        if len(targets) != 1:
+            return Answer(reply="Which cart dish ID should I replace?", toolsUsed=[])
+        old = targets[0]
+        diet, excluded = effective(db, profile)
+        candidates = db.execute("""select * from dishes where restaurant_id=%s and id<>%s
+                                  order by spice_level,price,id for share""",
+                                (current["restaurant_id"], old["id"])).fetchall()
+        matches = [d for d in candidates if not conflict(d, diet, excluded)
+                   and (d["id"] == control.replacementId if control.replacementId
+                        else d["spice_level"] < old["spice_level"] and d["price"] <= old["price"])]
+        if not matches:
+            return Answer(reply="No compatible replacement matched at this restaurant. Your cart needs another choice.", toolsUsed=[])
+        replacement = matches[0]
+        data = Cart.model_validate(add(db, profile, Replace(action="replace", dishId=old["id"],
+                                                          replacementId=replacement["id"])))
+        tool, reply = "swap_item", f"Replaced {old['id']} with {replacement['id']}; quantity preserved. Review the updated cart before checkout."
+    elif isinstance(control, (AddControl, QuantityControl)) and control.action != "add_and_preview":
         profile = lock_profile(db, owner)
         if isinstance(control, QuantityControl):
             current = cart.active_cart(db, owner)
