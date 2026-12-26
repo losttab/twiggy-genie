@@ -1,6 +1,6 @@
 # M9.1 hosted migration approval
 
-**Pending approval. No hosted DDL or data writes have been executed.** The exact proposed SQL is [m91_conversations.sql](m91_conversations.sql). It combines the unchanged statements from existing migrations 003 then 004 into one transaction, adds preconditions and local lock/statement timeouts, and removes 004's inner BEGIN/COMMIT. Original migrations remain unchanged.
+**Executed under M9.2 approval.** See [M92_VERIFICATION.md](M92_VERIFICATION.md) for backup, restoration, execution and cleanup evidence. The remaining text records the original preparation plan. The exact approved SQL is [m91_conversations.sql](m91_conversations.sql). It combines the unchanged statements from existing migrations 003 then 004 into one transaction, adds preconditions and local lock/statement timeouts, and removes 004's inner BEGIN/COMMIT. Original migrations remain unchanged.
 
 Approval SQL SHA-256 is `62a74d76d97f8e5686cb587d8927f4a7915c02755ec535e154c58c0568bd7fef`. Verify it before execution. Backup contents include sensitive Auth data and must be encrypted and access-restricted; no backup or restore archive was produced in this task.
 

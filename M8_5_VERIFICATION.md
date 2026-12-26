@@ -1,5 +1,7 @@
 # M8.5 pre-deployment verification
 
+The hosted schema blocker recorded below was subsequently resolved under M9.2 approval. See database/preparation/M92_VERIFICATION.md for the executed migration, backup/restore and real hosted Auth/isolation evidence. Public deployment/client checks remain separate gates.
+
 Recommendation: **NO-GO for production deployment**. Local production integration passed, but the configured hosted database lacks required conversation/safety schema. No application source changes were necessary.
 
 ## Executed evidence
