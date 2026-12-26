@@ -1,3 +1,7 @@
+# M8.5 production verification
+
+See M8_5_VERIFICATION.md. A real Chrome journey against production Next.js, FastAPI and disposable PostgreSQL passed authentication forms, profiles, discovery, swaps, explicit checkout, tracking/cancellation and history/session restoration with simulated Auth and scripted inference. Four responsive theme screenshots were inspected. Independent MCP client workflow/safety checks passed. Repeated 49 frontend tests, TypeScript checks and production builds passed; reused M8 backend regression evidence. No application bug required a source change. Hosted read-only verification found catalog counts 120/3000 but absent conversations/safety schema and a role that bypasses RLS. Production is NO-GO pending approved schema rollout and live hosted/public-client checks. No paid inference or hosted writes occurred.
+
 # M8 mandatory completion
 
 M8_AUDIT.md maps mandatory requirements to actual source and local verification. Added deterministic natural-language swaps with ambiguity handling, quantity preservation, replay and stale-preview protection. Added public MCP host/origin configuration and an explicit API bind interface. Named external assistant, deployment and submission verification remain gated by hosted approval and environment configuration. No paid inference or hosted changes were performed.
