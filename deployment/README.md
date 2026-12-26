@@ -1,6 +1,6 @@
 # M9.3 staging preparation
 
-No hosting resource, hosted permission, runtime credential or public deployment was changed. Runtime-role SQL and paid hosting remain pending approval.
+This document records the historical M9.3 preparation and configuration reference. The runtime-role rollout and public deployment have since progressed; use [M9.4 rollout status](M94_ROLLOUT.md) for current evidence, approvals and remaining gates. Do not repeat the completed SQL rollout or migration.
 
 ## Architecture and cost comparison
 

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-See [deployment preparation](deployment/README.md) for Vercel/Render configuration, expected hosting cost, the pending least-privilege SQL approval and public staging smoke commands. No hosting purchase or public deployment has occurred.
+See [deployment preparation](deployment/README.md) for Vercel/Render configuration and [M9.4 rollout status](deployment/M94_ROLLOUT.md) for current evidence and blockers. The restricted runtime password was recovered with approval; Render now serves commerce as twiggy_runtime. Twenty-five post-cutover public checks passed, including real authentication, all eight MCP tools, compound checkout under an INR 300 hard cap and one explicitly approved INR 92 simulator order that was tracked, cancelled and cleaned up. The separate exposed-secret rotations remain pending approval; final public-launch sign-off remains blocked on that security work.
 
 The [M8 requirement audit](M8_AUDIT.md) maps the brief to source and tests. Genie supports “swap D0001 for something less spicy” and explicit replacement IDs through transactional cart validation. Ambiguous source dishes require clarification.
 

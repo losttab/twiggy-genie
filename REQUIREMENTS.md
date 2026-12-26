@@ -1,6 +1,6 @@
 # Round 2 acceptance criteria
 
-M9.3 local deployment preparation is complete in deployment/. The complete runtime-role SQL and hosted password provisioning require approval before public exposure; no hosted role has changed. Per-user transaction-local identity supports its fail-closed RLS. Repository visibility is verified public with creation time 2026-12-21T13:14:14Z; eligibility against unlock remains unverified without the official unlock timestamp.
+M9.4 hosted runtime recovery and Render cutover are verified in deployment/M94_ROLLOUT.md. The approved password-only reset preserved the complete restricted-role permissions. Ten live RLS/isolation checks and 25 post-cutover public checks passed, including all eight MCP tools and one approved INR 92 simulator order that was cancelled and removed. A correlated public commerce request ran as twiggy_runtime; application-driver verify-full TLS passed. Public health/frontend routing and the compound INR 300 hard-budget approval boundary passed. Exposed-secret rotations still require separate approval; named external-assistant UI checks and repository unlock-time eligibility remain unverified. Repository visibility was verified public with creation time 2026-12-21T13:14:14Z.
 
 M8 coverage is recorded in M8_AUDIT.md. Conversational swaps preserve quantity and reuse transaction/replay protections. Named external assistant verification, hosted schema readiness and public deployment remain open gates. Streaming is G1 in BRIEF.md and remains deferred.
 
