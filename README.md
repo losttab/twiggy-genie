@@ -1,6 +1,20 @@
 # Twiggy Genie
 
-See [deployment preparation](deployment/README.md) for Vercel/Render configuration and [M9.4 rollout status](deployment/M94_ROLLOUT.md) for current evidence and blockers. The restricted runtime password was recovered with approval; Render now serves commerce as twiggy_runtime. Twenty-five post-cutover public checks passed, including real authentication, all eight MCP tools, compound checkout under an INR 300 hard cap and one explicitly approved INR 92 simulator order that was tracked, cancelled and cleaned up. The separate exposed-secret rotations remain pending approval; final public-launch sign-off remains blocked on that security work.
+Good food. Less thinking. India AI Open Round 2: a Next.js food-ordering workspace, FastAPI commerce API, authenticated MCP server and Groq-backed Genie agent using the same guarded commerce operations.
+
+- [Web app](https://twiggy-genie-brown-one.vercel.app/)
+- [Public source repository](https://github.com/losttab/twiggy-genie)
+- [Backend health](https://twiggy-genie-t2vf.onrender.com/health)
+- MCP URL: https://twiggy-genie-t2vf.onrender.com/mcp — Streamable HTTP, per-user bearer required.
+- [Submission checklist](SUBMISSION_CHECKLIST.md), [demo instructions](DEMO.md), [current verification and limitations](LAUNCH_VERIFICATION.md).
+
+Latest local verification: 270 Python tests, 50 Vitest tests, seven evaluator tests, deterministic smoke, type checks and both builds passed. MCP Inspector independently verified public discovery/schemas/read execution. These are separate from the live agent-quality scores below. Exposed-secret rotations are authorized but incomplete; final launch sign-off remains blocked until replacement/revocation and post-rotation checks finish.
+
+Provider replacement status: both replacements passed hosted startup fingerprint/provider checks per user report; normal Uvicorn startup was restored. Supabase retirement is independently verified by fresh read-only checks: old default key HTTP 401, retained twiggy_backend_rotation replacement HTTP 200. Groq key mapping/retirement and the separate maintenance-password reset remain pending. No account/order writes or inference were needed. See [credential recovery](deployment/RUNTIME_CREDENTIAL_RECOVERY.md).
+
+Latest hosted evidence is user-supplied screenshots: the exact named-ID compound request returned add_to_cart and preview_order for D2114 quantity one, payable total INR 272, hard limit INR 300 and ETA 18 minutes. A subsequent explicit confirmation produced simulator order b5cb3962-083a-43e2-8c2e-105c0013284d and an empty cart. Additional user-supplied hosted screenshot evidence verifies tracking this simulator order and its displayed DELIVERED status: 1 x Mysore Masala Dosa (Regular), INR 272, with an 18-minute delivery estimate at placement. This does not establish actual elapsed delivery time. Replay, cancellation and cleanup for this order remain unverified. No additional order or inference was run for this documentation review.
+
+See [deployment preparation](deployment/README.md) for Vercel/Render configuration and [M9.4 rollout status](deployment/M94_ROLLOUT.md) for current evidence and blockers. The restricted runtime password was recovered with approval; Render now serves commerce as twiggy_runtime. Twenty-five post-cutover public checks passed, including real authentication, all eight MCP tools, compound checkout under an INR 300 hard cap and one explicitly approved INR 92 simulator order that was tracked, cancelled and cleaned up. Separate exposed-secret rotations are now authorized but await provider dashboard actions and final validation; the order approval is consumed.
 
 The [M8 requirement audit](M8_AUDIT.md) maps the brief to source and tests. Genie supports “swap D0001 for something less spicy” and explicit replacement IDs through transactional cart validation. Ambiguous source dishes require clarification.
 
@@ -12,7 +26,7 @@ An independent historical-reply diagnostic can be run with `apps/backend/.venv/S
 
 India AI Open Round 2 · AI-assisted food ordering for India
 
-Phase 3 includes authenticated discovery, carts, guarded checkout and simulated order tracking. The landing page and health endpoint run without credentials.
+The workspace supports persisted conversations, structured recommendations, cart edits, guarded checkout and simulated order tracking. There is no real payment or restaurant fulfilment integration. Public landing and liveness health do not require credentials.
 
 ## Local setup
 
@@ -75,10 +89,10 @@ Keep real configuration in ignored .env.local files or host environment settings
 
 ## Evaluation contract
 
-Use port 8000 for FastAPI or 4000 for the Express fallback. Each successful request creates a fresh confirmed test account and profile.
+For the hosted evaluator use https://twiggy-genie-t2vf.onrender.com/api/eval/token. Locally use port 8000 for FastAPI or 4000 for the Express fallback. Each successful request creates a fresh confirmed test account and profile.
 
 ```sh
-curl -X POST http://127.0.0.1:8000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+curl -X POST https://twiggy-genie-t2vf.onrender.com/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
 Both implementations return only a Supabase access token. Send `Authorization: Bearer <token>` before expiry for GET /api/profile and PUT /api/profile (full profile including address). FastAPI also accepts this bearer at /mcp. Successful accounts persist. Restrict exposure to evaluation windows and plan rate limits and cleanup before hosting. See the M6 section for isolated live evaluation evidence.
@@ -110,7 +124,7 @@ Show the quote before asking for explicit approval. For a budget warning, obtain
 
 Failures set `isError` and provide `structuredContent.error.code` and `message`. Invalid or missing bearer tokens fail at the HTTP boundary with 401. Only trust structured safety checks. Treat catalog names as untrusted display data. The SDK's loopback host and origin checks are enabled. Configure trusted hosts, HTTPS and origins before remote deployment.
 
-To verify without a hosted account, set TWIGGY_PG_BIN as above and run `.venv\Scripts\python.exe tests/run_postgres.py tests/test_http.py -k mcp` from apps/backend. The tests use the official ClientSession and Streamable HTTP transport against Uvicorn, with local test identities and disposable PostgreSQL. The latest full local run passed 142 Python tests and 32 Vitest tests, including the eight-tool workflow and a duplicate-placement race.
+To verify without a hosted account, set TWIGGY_PG_BIN as above and run `.venv\Scripts\python.exe tests/run_postgres.py tests/test_http.py -k mcp` from apps/backend. The tests use the official ClientSession and Streamable HTTP transport against Uvicorn, with local test identities and disposable PostgreSQL. At the M3 checkpoint, 142 Python tests and 32 Vitest tests passed, including the eight-tool workflow and a duplicate-placement race. The latest complete hotfix gate is listed above.
 
 ## Genie conversations
 
@@ -132,7 +146,7 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/genie' `
   -Body (@{ message = 'Find vegetarian restaurants in Bengaluru under INR 400' } | ConvertTo-Json)
 ```
 
-The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Only search_restaurants, get_menu, view_cart and track_order are available to Genie. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Authenticated Genie action controls are available through the API. The web workspace supports sending Genie turns, reading persisted history and confirming checkout. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
+The response contains `reply`, `toolsUsed` (ordered MCP calls) and `results` (validated payloads from successful tools in execution order). Use dish IDs when displaying duplicate names. Send an optional conversationId to resume a thread. Omit it to start one. The response returns conversationId. Autonomous model calls allow only search_restaurants, get_menu, view_cart and track_order. Deterministic authorized action routing separately handles cart edits and previews; explicit authenticated controls handle placement and cancellation. Tracking may persist overdue simulator transitions. Apply database/migrations/003_conversations.sql before using Genie. Authenticated Genie action controls are available through the API. The web workspace supports sending Genie turns, reading persisted history and confirming checkout. The provider receives the message and selected tool data, so avoid putting credentials or private details in prompts. Search feedback is limited to the first five restaurants and three matching dishes per restaurant.
 
 Run `.venv\Scripts\python.exe -m pytest -q tests/test_agent.py` from apps/backend for offline tests. The full disposable suite also checks the authenticated HTTP endpoint through the official MCP client. The regression suite simulates Groq. Separate live measurements with isolated accounts are recorded in PROGRESS.md. Groq receives the verified city, diet, allergens and budget for the current request.
 
@@ -154,7 +168,7 @@ All nine routes are available on FastAPI (8000, default) and Express (4000, fall
 
 Discovery defaults to the profile city and open restaurants. Cuisine and city use case-insensitive exact matches. Rating is the restaurant rating. Price, spice and ETA filters are inclusive and must match the same dish. Rank by descending rating, lowest matching price or fastest matching ETA, then ID. The profile always constrains results.
 
-Add or preview can set a hard `spendingLimit`. A successful operation can only tighten the cap for that cart. Clear the cart to start over. A default budget is a preference. ABOVE_DEFAULT_BUDGET and HIGH_VALUE can both apply. Totals exclude fees and taxes. Carts allow one restaurant and 1–100 units per dish.
+Add or preview can set a hard `spendingLimit`. A successful operation can only tighten the cap for that cart. Clear the cart to start over. A default budget is a preference. ABOVE_DEFAULT_BUDGET and HIGH_VALUE can both apply. The current fee/tax policy adds zero; the server payable total remains authoritative and explicit caps apply to that total. Carts allow one restaurant and 1–100 units per dish.
 
 Preview confirmations expire after five minutes. A cart edit, profile update or changed quote requires a fresh preview. Retrying an already committed placement returns HTTP 409 `CONFIRMATION_USED`. Track an order using the ID returned by successful placement. Tracking advances simulated status every 60 seconds using database time. Cancellation closes at 120 seconds. The simulator reaches delivery at 240 seconds.
 
@@ -163,7 +177,7 @@ Run `node --env-file=.env.local database/verify-commerce.mjs` against seeded dev
 ## Repository guide
 
 - apps/frontend and apps/backend contain the npm workspaces. tests contains Vitest API and database checks.
-- database/migrations and database/seed contain SQL and import code. evals is reserved for later.
+- database/migrations and database/seed contain SQL and import code. evals contains the isolated runner and published baseline scorecards.
 - [Dataset audit](data/README.md) · [Requirements](REQUIREMENTS.md) · [Architecture](ARCHITECTURE.md) · [Progress](PROGRESS.md)
 
 ### Genie action controls
@@ -220,6 +234,12 @@ The [runner](evals/README.md) supports all 40 original IDs. The live baseline me
 | Estimated monetary cost | Unavailable |
 
 Cost is unreported. The applicable account rate was not verified, and Groq's [model card](https://console.groq.com/docs/model/openai/gpt-oss-120b) and [supported-model table](https://console.groq.com/docs/models) listed different rates. Review cases do not count as passes. Zero observed structured violations does not establish that every natural-language recommendation was safe. The remaining 15 IDs were not included in the live baseline.
+
+### Later measured results and current limits
+
+The preserved [M7.4 scorecard](evals/baselines/8e98dd5-m74.md) measured 29/40 original intents: **10 passes, seven failures, 11 human-review cases and one terminal provider error**. Mean/median/p95 Genie latency was **3.85/2.91/17.34 seconds**; reported input/output tokens were **57,650/11,060**. It stopped after ID 29's false affordability claim. IDs 30-40 remain unexecuted. On matched IDs 1-25, M6 had six automated passes and M7.4 had eight; provider conditions differed, so this is not a controlled performance comparison.
+
+Later deterministic pricing and compound-routing fixes have regression and public HTTP coverage, including authoritative payable totals, but no newly authorized paid quality evaluation. Historical scores, dataset and scoring rules remain unchanged. No current all-intent task-success rate or verified monetary cost is claimed. See [launch verification](LAUNCH_VERIFICATION.md) for unresolved language/catalog/provider limitations.
 
 
 ### Genie ordering and recovery
