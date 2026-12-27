@@ -240,3 +240,10 @@ Complete. Reviewed BRIEF.md, downloaded and extracted v1 locally, inspected its 
 - npm install reported zero vulnerabilities. npm test passed 1/1. npm run build passed TypeScript and Next.js production builds. Local TCP was blocked in the sandbox. Retried with loopback access and moved the failed Next cache to ignored data/failed-next-cache.
 - Started production builds temporarily. GET /health on 43152 and GET / on 43153 returned HTTP 200 with expected content. Both stopped.
 - git check-ignore verified local env files, private key and raw data exclusions. No credentials used. No commit, push or deployment.
+
+
+# Named-ID compound checkout hotfix (local verification)
+
+Reproduced the exact reported two-turn request before application changes: the new regression failed because toolsUsed was empty and no preview existed. The patch recognizes only the complete protective trailing "Do not place the order" clause, validates a parenthesized ID together with its fresh dish name/variant and venue, and passes the latest retained user ETA limit to the existing atomic dispatcher. Price caps remain full-payable limits; diet/allergens/availability, ownership, replay, revision and explicit placement safeguards are unchanged. No model calls were added.
+
+The final full backend run passed 270 tests, including 47 compound cases. The initial focused run passed 46 tests; a final multiple-ID guard and adversarial catalog-name fixture then passed eight affected checks and the complete suite. Fifty Vitest tests, seven evaluator tests, deterministic smoke, TypeScript checks and both builds passed. A new fee fixture's ceiling was corrected to INR 580 to reject INR 584 and prove existing-cart rollback. All database writes were confined to disposable local PostgreSQL/PGlite. No hosted verification or credential change occurred; no hosted order or paid inference ran. See deployment/M94_ROLLOUT.md for the local evidence and gated hosted retest. Existing unpublished launch/rotation work is preserved.

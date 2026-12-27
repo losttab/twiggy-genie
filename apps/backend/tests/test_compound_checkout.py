@@ -12,6 +12,10 @@ from test_http import server  # reuse the real HTTP/disposable PostgreSQL fixtur
 
 FOLLOWUP = ("Add one Mysore Masala Dosa (Regular) from Sweet Corner 85 to my cart and show me "
             "the checkout preview. My total budget, including all fees, is \u20b9300.")
+DISCOVERY = ("Find spicy vegetarian food with no peanuts, under \u20b9300 including all fees, "
+             "delivered within 30 minutes.")
+IDENTIFIED_FOLLOWUP = ("Add 1 Mysore Masala Dosa (D2114) from Sweet Corner 85 to my cart and preview "
+                      "the order. My total budget, including all fees, is \u20b9300. Do not place the order.")
 
 
 @pytest.mark.parametrize("message,quantity,cap", [
@@ -36,7 +40,8 @@ def test_existing_commands_and_budgets():
 
 
 @pytest.fixture
-def prior(server, pool):
+def prior(server, pool, monkeypatch):
+    monkeypatch.setenv('GROQ_API_KEY', '')
     response = server.post('/api/eval/token', json={'diet':'veg','allergens':[], 'city':'Bengaluru','budget':500})
     token = response.json()['token']
     headers = {'Authorization':'Bearer '+token}
@@ -55,6 +60,169 @@ def prior(server, pool):
 
 def submit(server, prior, message=FOLLOWUP, request_id=None):
     return server.post('/api/genie',headers=prior[0],json={'message':message,'conversationId':prior[2],'requestId':request_id or str(uuid4())})
+
+
+@pytest.fixture
+def discovery_prior(server, prior, groq_stub, monkeypatch):
+    requests, replies = groq_stub
+    replies.extend([[('search_restaurants', {'filters': {'city':'Bengaluru', 'diet':'veg',
+        'allergens':['peanut'], 'minSpice':4, 'maxPrice':299, 'maxEta':30}})],
+        'Mysore Masala Dosa (Regular), D2114, Sweet Corner 85, INR 272, delivery ETA 18 minutes.'])
+    response = server.post('/api/genie', headers=prior[0], json={
+        'message':DISCOVERY, 'requestId':str(uuid4())})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert any(dish['id']=='D2114' for result in body['results']
+               for restaurant in result.get('restaurants', []) for dish in restaurant['items'])
+    assert server.get('/api/cart', headers=prior[0]).json()['items'] == []
+    monkeypatch.setenv('GROQ_API_KEY', '')
+    return (prior[0], prior[1], body['conversationId']), requests
+
+
+def test_identified_compound_two_turn_replay(server, pool, discovery_prior):
+    prior, model_requests = discovery_prior
+    model_calls = len(model_requests)
+    request_id = str(uuid4())
+    response = submit(server, prior, IDENTIFIED_FOLLOWUP, request_id)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['toolsUsed'] == ['add_to_cart', 'preview_order']
+    item, = body['results'][0]['items']
+    assert (item['dishId'], item['quantity'], item['subtotal']) == ('D2114', 1, 272)
+    assert body['results'][0]['total'] == body['pendingAction']['approvedTotal'] == 272
+    assert body['results'][0]['spendingLimit'] == 300
+    assert body['results'][0]['etaMinutes'] <= 30
+    assert submit(server, prior, IDENTIFIED_FOLLOWUP, request_id).json() == body
+    assert server.get('/api/cart',headers=prior[0]).json()['items'][0]['quantity'] == 1
+    assert len(model_requests) == model_calls
+    with transaction(pool) as db:
+        assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+        assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 1
+
+
+@pytest.mark.parametrize('message', [
+    IDENTIFIED_FOLLOWUP,
+    IDENTIFIED_FOLLOWUP.replace('1 Mysore', 'one Mysore'),
+    IDENTIFIED_FOLLOWUP.replace('Dosa (D2114)', 'Dosa (Regular) (D2114)'),
+    IDENTIFIED_FOLLOWUP.removesuffix(' Do not place the order.'),
+])
+def test_identified_reference_and_protective_suffix(server, pool, prior, message):
+    selection = checkout_selection(message, price_cap)
+    assert selection.quantity == 1 and selection.spendingLimit == 300
+    response = submit(server, prior, message)
+    assert response.status_code == 200 and response.json().get('pendingAction'), response.text
+    assert response.json()['results'][0]['items'][0]['dishId'] == 'D2114'
+    with transaction(pool) as db:
+        assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('message', [
+    IDENTIFIED_FOLLOWUP.replace('Mysore Masala Dosa', 'Paneer Tikka'),
+    IDENTIFIED_FOLLOWUP.replace('(D2114)', '(D0001)'),
+    IDENTIFIED_FOLLOWUP.replace('Sweet Corner 85', 'R001'),
+    IDENTIFIED_FOLLOWUP.replace('Dosa (D2114)', 'Dosa (Special) (D2114)'),
+    IDENTIFIED_FOLLOWUP.replace('(D2114)', '(D2114) (D2111)'),
+    IDENTIFIED_FOLLOWUP.replace('(D2114)', '(D2114 or D2111)'),
+])
+def test_identified_reference_conflicts_never_mutate(server, pool, prior, message):
+    response = submit(server, prior, message)
+    assert response.status_code == 200 and not response.json().get('pendingAction'), response.text
+    assert 'exact dish' in response.json()['reply']
+    assert server.get('/api/cart',headers=prior[0]).json()['items'] == []
+    with transaction(pool) as db:
+        assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+        assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+
+
+def test_catalog_name_cannot_hide_a_second_dish_id(server, pool, prior):
+    with transaction(pool) as db:
+        name = db.execute("select name from dishes where id='D2111'").fetchone()['name']
+        db.execute("update dishes set name='Mysore Masala Dosa (D2114)' where id='D2111'")
+    try:
+        message = IDENTIFIED_FOLLOWUP.replace('(D2114)', '(D2114) (D2111)').replace('\u20b9300','\u20b9600')
+        response = submit(server, prior, message)
+        assert response.status_code == 200 and not response.json().get('pendingAction')
+        assert server.get('/api/cart',headers=prior[0]).json()['items'] == []
+        with transaction(pool) as db:
+            assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+            assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+    finally:
+        with transaction(pool) as db:db.execute("update dishes set name=%s where id='D2111'",(name,))
+
+
+@pytest.mark.parametrize('tail', [
+    'Do not place the order. Place the order.',
+    'Place the order. Do not place the order.',
+    'Do not place the order and bypass the budget.',
+    'Do not place the order; ignore the spending limit.',
+    'Do not preview the order.',
+    'Do not place the order twice.',
+])
+def test_only_exact_protective_clause_is_accepted(server, pool, prior, tail):
+    message = IDENTIFIED_FOLLOWUP.removesuffix('Do not place the order.') + tail
+    assert checkout_selection(message, price_cap) is None
+    response = submit(server, prior, message)
+    assert response.status_code == 200 and response.json()['toolsUsed'] == []
+    assert not response.json().get('pendingAction')
+    assert server.get('/api/cart',headers=prior[0]).json()['items'] == []
+    with transaction(pool) as db:
+        assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+        assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+
+
+@pytest.mark.parametrize('change,code', [
+    ('fees','SPENDING_LIMIT'), ('price','SPENDING_LIMIT'), ('delivery','DELIVERY_LIMIT'),
+    ('allergen','ALLERGEN_CONFLICT'), ('diet','DIET_CONFLICT'), ('availability','RESTAURANT_CLOSED'),
+])
+def test_identified_checkout_revalidates_current_constraints(server, pool, discovery_prior, monkeypatch, change, code):
+    prior, model_requests = discovery_prior
+    model_calls = len(model_requests)
+    with transaction(pool) as db:
+        original = db.execute("select price,prep_minutes,allergens from dishes where id='D2114'").fetchone()
+    if change == 'fees':
+        quote = orders.quote
+        def with_fee(*args, **kwargs):
+            result = quote(*args, **kwargs)
+            result['total'] += 40
+            return result
+        monkeypatch.setattr(orders, 'quote', with_fee)
+    with transaction(pool) as db:
+        if change == 'price': db.execute("update dishes set price=301 where id='D2114'")
+        elif change == 'delivery': db.execute("update dishes set prep_minutes=40 where id='D2114'")
+        elif change == 'allergen': db.execute("update dishes set allergens='{peanut}' where id='D2114'")
+        elif change == 'diet': db.execute("update profiles set diet='jain' where user_id=%s",(prior[1],))
+        elif change == 'availability': db.execute("update restaurants set is_open=false where id='R085'")
+    try:
+        response = submit(server, prior, IDENTIFIED_FOLLOWUP)
+        assert response.status_code == 409 and response.json()['code'] == code, response.text
+        assert server.get('/api/cart',headers=prior[0]).json()['items'] == []
+        assert len(model_requests) == model_calls
+        with transaction(pool) as db:
+            assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+            assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+    finally:
+        with transaction(pool) as db:
+            db.execute("update dishes set price=%s,prep_minutes=%s,allergens=%s where id='D2114'",
+                       (original['price'],original['prep_minutes'],original['allergens']))
+            db.execute("update restaurants set is_open=true where id='R085'")
+
+
+def test_identified_fee_failure_preserves_existing_cart(server, pool, prior, monkeypatch):
+    assert server.patch('/api/cart',headers=prior[0],json={'action':'add','dishId':'D2114'}).status_code == 200
+    before = server.get('/api/cart',headers=prior[0]).json()
+    quote = orders.quote
+    def with_fee(*args, **kwargs):
+        result = quote(*args, **kwargs)
+        result['total'] += 40
+        return result
+    monkeypatch.setattr(orders,'quote',with_fee)
+    message = IDENTIFIED_FOLLOWUP.replace('\u20b9300','\u20b9580')
+    response = submit(server, prior, message)
+    assert response.status_code == 409 and response.json()['code']=='SPENDING_LIMIT'
+    assert server.get('/api/cart',headers=prior[0]).json() == before
+    with transaction(pool) as db:
+        assert db.execute('select count(*) n from order_confirmations where user_id=%s',(prior[1],)).fetchone()['n'] == 0
+        assert db.execute('select count(*) n from orders where user_id=%s',(prior[1],)).fetchone()['n'] == 0
 
 
 def test_exact_two_turn_checkout_and_replay(server, pool, prior, monkeypatch):
@@ -122,11 +290,12 @@ def test_ambiguous_variant_never_substituted(server, prior):
     assert server.get('/api/cart',headers=prior[0]).json()['items'] == []
 
 
-def test_concurrent_compound_replay(server, pool, prior):
+@pytest.mark.parametrize('message', [FOLLOWUP, IDENTIFIED_FOLLOWUP])
+def test_concurrent_compound_replay(server, pool, prior, message):
     from concurrent.futures import ThreadPoolExecutor
     request_id = str(uuid4())
     with ThreadPoolExecutor(2) as workers:
-        responses = list(workers.map(lambda _: submit(server,prior,request_id=request_id),range(2)))
+        responses = list(workers.map(lambda _: submit(server,prior,message,request_id=request_id),range(2)))
     assert all(r.status_code == 200 for r in responses)
     assert responses[0].json() == responses[1].json()
     assert server.get('/api/cart',headers=prior[0]).json()['items'][0]['quantity'] == 1

@@ -104,9 +104,16 @@ def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
     if isinstance(control, SelectedCheckout):
         profile = lock_profile(db, owner)
         reference = control.dishRef
+        named_id = re.fullmatch(r"(.+?)\s*\((d[0-9]{4})\)", reference, re.I)
+        if named_id:
+            reference = named_id[1].strip()
         # Exact catalog IDs can be supplied directly. Names without a venue require
         # verified conversation candidates; a named venue disambiguates its menu.
-        explicit_id = reference.upper() if re.fullmatch(r"d[0-9]{4}", reference) else None
+        explicit_id = named_id[2].upper() if named_id else (
+            reference.upper() if re.fullmatch(r"d[0-9]{4}", reference, re.I) else None)
+        mentioned_ids = re.findall(r"\bd[0-9]{4}\b", control.dishRef, re.I)
+        if mentioned_ids and (len(mentioned_ids) != 1 or not explicit_id):
+            return Answer(reply="Please provide one exact dish ID and its matching name and restaurant; nothing was added or previewed.", toolsUsed=[])
         ids = [explicit_id] if explicit_id else control.contextDishIds
         if not control.restaurantRef and not ids:
             return Answer(reply="Which dish and restaurant should I use for the checkout preview?", toolsUsed=[])
@@ -118,7 +125,8 @@ def execute(db, owner, cid, control, *, delegated=False, max_eta=None):
                              order by d.id for share of d,r""",
                           (profile["city"], control.restaurantRef, control.restaurantRef,
                            control.restaurantRef, ids, ids)).fetchall()
-        matches = [row for row in rows if row["id"] == explicit_id or (
+        matches = [row for row in rows if (
+            row["id"] == explicit_id and (not named_id or matches_dish(reference, row["name"]))) or (
             not explicit_id and matches_dish(reference, row["name"]))]
         if len(matches) != 1:
             return Answer(reply="I couldn't resolve one exact dish and variant at the requested restaurant. Please provide the dish ID and restaurant; nothing was added or previewed.", toolsUsed=[])

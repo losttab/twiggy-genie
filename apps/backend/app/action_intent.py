@@ -82,6 +82,9 @@ def checkout_add_intent(message):
 def checkout_selection(message, price_cap):
     text = " ".join(message.casefold().split()).rstrip(".!?")
     cap = price_cap(text)
+    # Accept only this complete protective clause; retain every other trailing
+    # instruction so the full-message grammar rejects contradictions/injection.
+    text = re.sub(r"[.;]\s*do not place the order$", "", text)
     budget = re.search(r"(?:[.;]\s*|\s+)(?:" + BUDGET_DECLARATION + r")$", text)
     ceiling = re.search(r" (" + CEILING + r")$", text)
     suffix = budget or ceiling

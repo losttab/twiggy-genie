@@ -1,5 +1,32 @@
 # M9.4 runtime rollout and staging progress
 
+## Named-ID checkout restriction hotfix: local only
+
+The newly reported ca8ef10 follow-up with `Mysore Masala Dosa (D2114)` and trailing `Do not place the order.` was reproduced before editing application code: its real local two-turn HTTP test returned empty toolsUsed instead of add/preview. Both supplied user messages execute through Genie, MCP and disposable PostgreSQL with scripted inference/simulated Auth; no hosted traffic or inference is required.
+
+The targeted patch allows only that complete protective trailing clause before the existing budget/full-message grammar, resolves a parenthesized ID against the fresh dish name/variant and restaurant, and forwards the latest delivery limit in retained user context to the existing transactional ETA check. It does not infer approval or strip arbitrary instructions. Diet/allergen/availability, payable-total cap, row locks, rollback, request replay and revision checks remain in the existing dispatcher. ETA inheritance is bounded by retained conversation context, not a new permanent profile preference.
+
+Final local verification: all 270 backend tests passed (including 47 compound cases), as did 50 Vitest tests, seven evaluator tests, deterministic smoke intent 7, both TypeScript checks and production builds. The initial focused run passed 46 tests; final review added one adversarial catalog-name test and a multiple-ID guard, and all eight affected checks plus the final full suite passed. A new test fixture was corrected from INR 600 to INR 580 because two INR 272 servings plus INR 40 fees total INR 584; the former ceiling correctly permitted it. No dataset/scoring changes, hosted credential changes, hosted orders or paid inference occurred. Existing public checks elsewhere in this report cover earlier grammar and do not verify this undeployed patch.
+
+After manual publication/deployment, confirm the Render Live SHA contains this patch. Retest in a disposable account or the original validated conversation using a NEW requestId: the old cached clarification must remain replayable under the old ID. Verify D2114 quantity one, current payable total at most INR 300, ETA within the applicable 30-minute limit and a pending confirmation with zero orders. Replay the new ID and verify quantity stays one. Stop before purchase; clean up only test-owned records. A fresh first discovery message would call Groq and needs separate bounded inference approval; reuse existing validated context when that approval is absent. Hosted retest remains UNVERIFIED.
+
+Commands used for the local gate (run in a disposable shell so test-only provider values cannot override a later application startup; use a fresh smoke output directory on another run):
+
+```powershell
+$env:TWIGGY_PG_BIN=(Resolve-Path 'evals/runs/m92/tools/pgsql/bin').Path
+$env:GROQ_API_KEY='test-only-not-a-provider-key'
+$env:GROQ_BASE_URL='http://127.0.0.1:1'
+$python='apps/backend/.venv/Scripts/python.exe'
+& $python apps/backend/tests/run_postgres.py tests/test_compound_checkout.py --tb=short
+& $python apps/backend/tests/run_postgres.py tests/test_compound_checkout.py -k 'identified_reference_conflicts or catalog_name_cannot_hide or identified_compound_two_turn' --tb=short
+& $python apps/backend/tests/run_postgres.py --tb=short
+& $python -m pytest evals/test_scoring.py evals/test_affordability_diagnostic.py -q -p no:cacheprovider
+& $python -B evals/run.py --smoke --output evals/runs/compound-named-id-smoke
+npm.cmd test
+npm.cmd run typecheck
+npm.cmd run build
+```
+
 ## Current result
 
 Restricted-role cutover and the approved public simulator journey PASS. Public backend https://twiggy-genie-t2vf.onrender.com and frontend https://twiggy-genie-brown-one.vercel.app/ return 200. The user supplied deployment commit ca8ef108ecb5dd8ddd2a170d6eff323e30ed1d17; health does not independently expose the SHA. A profile-row lock limited to the temporary account correlated an actual public cart request with PostgreSQL session twiggy_runtime, clearing the prior postgres observation. Client-to-pooler TLS was verified with the exact recovered URI and application driver/CA; the database-side ssl flag remains separate.

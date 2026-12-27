@@ -77,8 +77,14 @@ async def genie(request: Request, prompt: Prompt, user: CurrentUser, profile=Dep
                     expectedRevision=revision, contextDishIds=[row["id"] for row in recent_entities(history)
                         if re.fullmatch(r"D[0-9]{4}", row["id"]) and row.get("complete")
                         and row.get("uniqueName") and matches_dish(selection.dishRef, row.get("name") or "")])
+                max_eta = delivery_limit(message)
+                for turn in reversed(history):
+                    if max_eta is not None:
+                        break
+                    if turn["role"] == "user":
+                        max_eta = delivery_limit(turn["text"])
                 return await run_in_threadpool(commit_action, pool, owner, cid, control, message,
-                                               authorization, create=create)
+                                               authorization, create=create, max_eta=max_eta)
             result.conversationId = cid
             return await run_in_threadpool(conversations.save, pool, owner, cid, create, revision,
                                            prompt.requestId, message, result)
