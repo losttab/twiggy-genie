@@ -258,3 +258,12 @@ A bounded request such as "Order something spicy under INR 300 within 30 minutes
 Migration 004 is required for both backends. For an authorized local schema already at 002, apply 003 with database/run.mjs conversations and then 004 with database/run.mjs conversation-safety. The disposable test runner already applies 001 through 004. No hosted migration was applied in this phase.
 
 The [M7.3 pilot scorecard](evals/baselines/316d617-m7-3-pilot.md) separates automated outcomes, manual review and catalog or provider limitations.
+
+## AI usage log
+
+- **ChatGPT:** planning, engineering explanations, debugging guidance, Codex prompts and submission preparation.
+- **Codex:** implementation assistance, tests, reviews and documentation.
+- **Human work:** requirements and design decisions, reviewing changes, manual Git commits/pushes, dashboard configuration and hosted checks.
+- **Verification:** automated tests and production builds, plus observed hosted search, checkout preview, explicit purchase confirmation and simulator order tracking. These observations do not establish completion of pending checks; see [launch verification](LAUNCH_VERIFICATION.md).
+
+ChatGPT and Codex assisted development. Separately, Groq powers the running Genie's language-model inference and tool selection; backend code enforces authorization, food safety, spending limits and checkout confirmation.
