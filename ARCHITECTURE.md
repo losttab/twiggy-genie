@@ -1,5 +1,43 @@
 # Twiggy Genie architecture
 
+## Runtime architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser"] --> Web["Next.js frontend / API proxy<br/>Vercel"]
+    Browser -->|"Signup, login and session refresh"| Auth
+    Web -->|"Proxied requests with bearer"| API
+    Client["External MCP client / evaluator"] -->|"Bearer; Streamable HTTP /mcp"| MCP
+    Client -->|"POST /api/eval/token"| Eval
+
+    subgraph Render["Render — FastAPI backend"]
+        API["Authenticated API routes"] --> Genie["Genie routes and orchestrator"]
+        API --> Commerce["Commerce routes and shared services<br/>Diet, allergens, pricing, confirmations and simulator"]
+        API --> Profile["Profile routes"]
+        MCP["Authenticated MCP server<br/>Eight typed tools"] -->|"In-process HTTP; bearer rechecked"| Commerce
+        Genie -->|"Official MCP client; authenticated in-process HTTPX"| MCP
+        Genie -->|"Authorized deterministic actions"| Commerce
+        Genie -->|"Conversation memory / action persistence"| Pool
+        Commerce --> Pool["Psycopg pool<br/>TLS; transaction-local owner"]
+        Eval["Public evaluation-token provisioning"]
+    end
+
+    Genie <-->|"Inference and tool selection; no user bearer"| Groq["Groq"]
+    API -->|"Remote token verification"| Auth
+    MCP -->|"Remote token verification"| Auth
+    Eval -->|"Administrative user creation; public sign-in"| Auth
+    Eval -->|"User-scoped profile insert"| Rest
+    Profile -->|"User-scoped Supabase client"| Rest
+    Pool -->|"Restricted twiggy_runtime role; RLS"| DB
+
+    subgraph Supabase["Supabase"]
+        Auth["Auth"]
+        Rest["PostgREST / profile RLS"] --> DB["PostgreSQL<br/>Catalog, profiles, carts, orders and conversations"]
+    end
+```
+
+MCP tools reuse the existing commerce endpoints; deterministic Genie actions call the same transaction-level services directly so commerce changes and conversation replay records commit together. Placement and cancellation require explicit authenticated confirmation controls, not autonomous model approval. Express remains a local fallback and compatibility reference, outside the deployed request path.
+
 Compound add-plus-preview requests now use a bounded current-message parser before LLM fallback. action_intent.checkout_selection recognizes a serving quantity, named dish/variant, optional restaurant and explicit total-budget declaration. Its shared requested_quantity helper also drives recommendation grounding. The leading compound intent remains add_and_preview in fallback classification. Malformed or conflicting parameters produce clarification with no mutation.
 
 SelectedCheckout is a server-only control, excluded from the public action union and model tools. Inside commit_action's existing owner/revision/replay transaction, it locks the profile and fresh catalog candidates, jointly validates dish and restaurant, and converts one resolved ID to the existing AddControl(add_and_preview). Complete, unique verified context pins an ID when catalog names repeat; unresolved candidates require clarification. Names without a restaurant require verified context candidates or an explicit ID. Existing diet/allergen, city/availability, cart and pricing checks still run in the atomic dispatcher. A final payable-total comparison against the stored spending limit rolls back both cart changes and any provisional confirmation when fees exceed the cap. Profile budget preferences and explicit purchase/high-value approval remain separate.
